@@ -172,6 +172,14 @@ The first CarHub release, based on CarSurf 0.2.9-1, shipped as its own package (
 - New settings: home banner, app grid, per-app page with live car preview, Fill Screen, per-app Video Delay, presets, Help & Logs with Share Logs (`prefs/`).
 - New package that replaces CarSurf; uninstall removes the relay and logs, purge also removes settings (`control`, `layout/DEBIAN/postrm`).
 
+## FAQ
+
+- **Why are there black bars beside videos?** Car displays are much wider than 16:9, so a fitted video leaves bars on both sides. Turn on **Fill Screen with Video** for that app; it trims a little off the top and bottom.
+- **The picture is ahead of the sound.** Your car buffers audio longer than it tells iOS. Open the app's page, play a video with someone talking, and raise **Video Delay** until lips and sound match.
+- **What is Tall for?** Apps that only work upright look stretched when made wide. Tall gives them a phone-shaped column; Auto picks it for them on its own.
+- **CarHub turned itself off.** That is crash-loop protection: SpringBoard or CarPlay restarted several times in a row. Settings explains what happened and offers **Turn Back On**. If it keeps happening, try disabling other SpringBoard tweaks.
+- **An app looks too big or too small.** Open it in **Apps** and tap **Reset All Display Settings** so Auto takes over.
+
 ## Support
 
 Open **Help & Logs** in Settings, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs > Email to CarHub Support**.
