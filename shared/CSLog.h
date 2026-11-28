@@ -12,6 +12,9 @@ void CSLogTimingImpl(const char *tag, const char *fmt, ...) __attribute__((forma
 /// YES when verbose logging is enabled (CS_VERBOSE=1, or the `verboseLogging`
 /// preference). Cached after first call.
 BOOL CSVerboseEnabled(void);
+/// Stops re-reading the verbose preference on changes (for processes the
+/// tweak has decided to stay out of).
+void CSLogStopObservingChanges(void);
 
 #ifdef __cplusplus
 }

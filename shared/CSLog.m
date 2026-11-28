@@ -8,6 +8,8 @@
 #import <stdatomic.h>
 #import <sys/stat.h>
 #import <unistd.h>
+#import <limits.h>
+#import <time.h>
 #import <mach/mach_time.h>
 
 // iOS ships no `log` binary, so os_log output is effectively unreadable on a
@@ -46,6 +48,9 @@ static BOOL CSReadVerbosePreference(void) {
     return NO;
 }
 
+static int gVerboseToken;
+static atomic_bool gVerboseObserving;
+
 BOOL CSVerboseEnabled(void) {
     // The environment override is absolute and cannot be revoked by a config
     // change; the preference below can, so it is re-read rather than frozen.
@@ -62,14 +67,19 @@ BOOL CSVerboseEnabled(void) {
         // process was restarted. It also self-heals the boot race, where an app
         // launching before SpringBoard has written the relay would otherwise
         // stay silent forever — the next config change re-reads it.
-        int token = 0;
-        notify_register_dispatch(CSConfigChangeNotification().UTF8String, &token,
-                                 dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
-                                 ^(int t) {
+        if (notify_register_dispatch(CSConfigChangeNotification().UTF8String, &gVerboseToken,
+                                     dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+                                     ^(int t) {
             atomic_store(&enabled, forcedByEnvironment || CSReadVerbosePreference());
-        });
+        }) == NOTIFY_STATUS_OK) {
+            atomic_store(&gVerboseObserving, true);
+        }
     });
     return atomic_load(&enabled);
+}
+
+void CSLogStopObservingChanges(void) {
+    if (atomic_exchange(&gVerboseObserving, false)) notify_cancel(gVerboseToken);
 }
 
 /// The first writable log path for this process, resolved once.
@@ -104,28 +114,54 @@ static NSString *CSLogFilePath(void) {
     return path;
 }
 
+/// The shared log is capped: past this size it is moved to carsurf.log.1
+/// (replacing any older one) and a fresh file is started.
+static const off_t kMaxLogBytes = 2 * 1024 * 1024;
+
 static void CSAppendToFile(const char *line) {
     static dispatch_queue_t queue;
+    static FILE *file;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         queue = dispatch_queue_create("com.pavunato.carsurf.log", DISPATCH_QUEUE_SERIAL);
     });
 
-    NSString *entry = [NSString stringWithUTF8String:line];
+    char *entry = strdup(line);
     if (!entry) return;
 
     dispatch_async(queue, ^{
-        NSString *path = CSLogFilePath();
-        BOOL existed = access(path.fileSystemRepresentation, F_OK) == 0;
-        FILE *file = fopen(path.fileSystemRepresentation, "a");
-        if (!file) return;
-        // Whoever creates the shared log decides who else can use it. root gets
-        // there first (helperd starts at boot), so widen it immediately rather
-        // than lock every mobile process out of the file it just made.
-        if (!existed) chmod(path.fileSystemRepresentation, 0666);
-        fputs(entry.UTF8String, file);
+        const char *path = CSLogFilePath().fileSystemRepresentation;
+        struct stat st;
+        BOOL existed = stat(path, &st) == 0;
+        // Several processes append to the same file. Reopen when another
+        // process rotated it away, and rotate when it grows past the cap.
+        if (file) {
+            struct stat open_st;
+            if (!existed || fstat(fileno(file), &open_st) != 0 ||
+                open_st.st_ino != st.st_ino) {
+                fclose(file);
+                file = NULL;
+            }
+        }
+        if (existed && st.st_size > kMaxLogBytes) {
+            if (file) { fclose(file); file = NULL; }
+            char rotated[PATH_MAX];
+            snprintf(rotated, sizeof(rotated), "%s.1", path);
+            rename(path, rotated);
+            existed = NO;
+        }
+        if (!file) {
+            file = fopen(path, "a");
+            if (!file) { free(entry); return; }
+            // Whoever creates the shared log decides who else can use it. root
+            // gets there first (helperd starts at boot), so widen it
+            // immediately rather than lock every mobile process out of it.
+            if (!existed) chmod(path, 0666);
+        }
+        fputs(entry, file);
         fputc('\n', file);
-        fclose(file);
+        fflush(file);
+        free(entry);
     });
 }
 
@@ -142,11 +178,13 @@ void CSLogImpl(const char *tag, const char *fmt, ...) {
     os_log(CSLogHandle(), "[%{public}s/%{public}s] %{public}s", tag, process, body);
 
     // Timestamped, because the file accumulates across resprings.
+    char stamp[32];
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
     char *line = NULL;
-    NSString *stamp = [NSDateFormatter localizedStringFromDate:[NSDate date]
-                                                    dateStyle:NSDateFormatterShortStyle
-                                                    timeStyle:NSDateFormatterMediumStyle];
-    if (asprintf(&line, "%s [%s/%s] %s", stamp.UTF8String ?: "?", tag, process, body) >= 0) {
+    if (asprintf(&line, "%s [%s/%s] %s", stamp, tag, process, body) >= 0) {
         CSAppendToFile(line);
         free(line);
     }

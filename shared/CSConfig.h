@@ -53,6 +53,11 @@ static const CGFloat kCSMaxScale = 2.0;
 @property (nonatomic, readonly) CSLayoutMode layoutMode;
 /// Permit the car scene to rotate independently of the device.
 @property (nonatomic, readonly) BOOL allowIndependentRotation;
+/// Zoom video to fill the car display (crops the edges instead of black bars).
+@property (nonatomic, readonly) BOOL videoFill;
+/// Extra delay applied to video on the car, in seconds, so the picture matches
+/// a head unit that plays audio late. 0 = off.
+@property (nonatomic, readonly) double videoDelay;
 @end
 
 /// Reads the tweak's configuration. Safe to use from SpringBoard, CarPlay.app,
@@ -88,6 +93,10 @@ static const CGFloat kCSMaxScale = 2.0;
 /// once during SpringBoard startup so an uninstall followed by a respring does
 /// not leave a stale enabled app in the saved plist.
 - (void)pruneMissingApplications;
+
+/// Stops reloading on preference changes. For processes that turned out not
+/// to need live updates (an app the user has not enabled).
+- (void)stopObservingChanges;
 
 /// Posted by the prefs bundle after a write.
 @property (class, nonatomic, readonly) NSString *changeNotificationName;

@@ -1,4 +1,5 @@
 #import "CSConfigLocation.h"
+#import <unistd.h>
 
 static NSString *const kPrefsPath =
     @"/var/mobile/Library/Preferences/com.pavunato.carsurf.plist";
@@ -18,21 +19,33 @@ NSString *CSPreferencesPath(void) {
     return kPrefsPath;
 }
 
+BOOL CSPreferencesReadable(void) {
+    // The directory, not the file: a fresh install has no file yet, and the
+    // sandbox decision is made on the directory either way.
+    return access(kPrefsPath.stringByDeletingLastPathComponent.fileSystemRepresentation,
+                  R_OK) == 0;
+}
+
 NSString *CSRelayMirrorPath(void) {
     return kRelayPaths[0];
 }
 
 NSArray<NSString *> *CSConfigCandidatePaths(void) {
-    static NSArray *paths;
+    static NSArray *all;
+    static NSArray *prefsOnly;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSMutableArray *all = [NSMutableArray arrayWithObject:kPrefsPath];
+        NSMutableArray *paths = [NSMutableArray arrayWithObject:kPrefsPath];
         for (size_t i = 0; i < sizeof(kRelayPaths) / sizeof(*kRelayPaths); i++) {
-            [all addObject:kRelayPaths[i]];
+            [paths addObject:kRelayPaths[i]];
         }
-        paths = [all copy];
+        all = [paths copy];
+        prefsOnly = @[ kPrefsPath ];
     });
-    return paths;
+    // A process that can see the preferences directory must go by the real
+    // file alone. Falling back to a relay there meant deleting the preferences
+    // left SpringBoard running on the last relayed copy, still enabled.
+    return CSPreferencesReadable() ? prefsOnly : all;
 }
 
 NSString *CSConfigChangeNotification(void) {

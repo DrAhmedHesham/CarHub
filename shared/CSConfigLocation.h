@@ -21,6 +21,10 @@ extern "C" {
 /// carsurf-helperd all write here; app sandboxes cannot read it.
 NSString *CSPreferencesPath(void);
 
+/// Whether this process can read the preferences file directly (false inside
+/// an app sandbox unless libSandy granted access).
+BOOL CSPreferencesReadable(void);
+
 /// The world-readable mirror SpringBoard and carsurf-helperd produce so
 /// sandboxed processes can still read the config. First candidate below.
 NSString *CSRelayMirrorPath(void);

@@ -57,6 +57,9 @@ static NSString *const kKillSwitchPath =
                               : CSLayoutModeHorizontal;
         }
         _allowIndependentRotation = [dict[@"allowIndependentRotation"] boolValue];
+        _videoFill = [dict[@"videoFill"] boolValue];
+        double delay = [dict[@"videoDelay"] doubleValue];
+        _videoDelay = isfinite(delay) ? MIN(MAX(delay, 0.0), 1.0) : 0.0;
     }
     return self;
 }
@@ -70,6 +73,8 @@ static NSString *const kKillSwitchPath =
     NSMutableDictionary<NSString *, CSAppOptions *> *_optionsCache;
     dispatch_queue_t _queue;
     BOOL _safeMode;
+    int _changeToken;
+    BOOL _observing;
 }
 
 + (NSString *)changeNotificationName { return CSConfigChangeNotification(); }
@@ -90,8 +95,17 @@ static NSString *const kKillSwitchPath =
         _safeMode = (safe && *safe && *safe != '0');
         if (_safeMode) CSLog("CS_SAFE set — tweak inactive in this process");
 
-        [self grantPreferencesAccessIfNeeded];
+        // Read first, without libSandy: the relay is readable from any sandbox,
+        // and most processes that load this are apps the user never enabled.
+        // Only an enabled app (or one that could not read any config at all)
+        // needs the libSandy profile for live preference reads.
         [self reload];
+        NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
+        __block BOOL haveConfig = NO;
+        dispatch_sync(_queue, ^{ haveConfig = _root.count > 0; });
+        if (!haveConfig || [self isBundleEnabled:bundleID]) {
+            if ([self grantPreferencesAccessIfNeeded]) [self reload];
+        }
         [self observeChanges];
     }
     return self;
@@ -99,8 +113,10 @@ static NSString *const kKillSwitchPath =
 
 /// App sandboxes deny the shared Preferences directory. libSandy, when present,
 /// grants it; without libSandy we fall back to the relay file in -loadRoot.
-- (void)grantPreferencesAccessIfNeeded {
-    if (getuid() == 0) return; // SpringBoard / CarPlay.app: already unrestricted
+- (BOOL)grantPreferencesAccessIfNeeded {
+    // Unsandboxed processes (SpringBoard, CarPlay, Preferences, daemons) can
+    // already read the preferences directory.
+    if (getuid() == 0 || CSPreferencesReadable()) return NO;
 
     static const char *candidates[] = {
         "/var/jb/usr/lib/libsandy.dylib",
@@ -114,17 +130,32 @@ static NSString *const kKillSwitchPath =
         if (applyProfile) {
             int result = applyProfile("SystemGroupContainers");
             CSVLog("libSandy_applyProfile -> %d (%s)", result, candidates[i]);
+            return result != 0;
         }
-        return;
+        return NO;
     }
     CSVLog("libSandy unavailable; will try the relay file");
+    return NO;
 }
 
 - (void)observeChanges {
-    int token = 0;
-    notify_register_dispatch(CSConfigChangeNotification().UTF8String, &token,
-                             dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
-                             ^(int t) { [self reload]; });
+    @synchronized(self) {
+        if (_observing) return;
+        __weak CSConfig *weakSelf = self;
+        if (notify_register_dispatch(CSConfigChangeNotification().UTF8String, &_changeToken,
+                                     dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+                                     ^(int t) { [weakSelf reload]; }) == NOTIFY_STATUS_OK) {
+            _observing = YES;
+        }
+    }
+}
+
+- (void)stopObservingChanges {
+    @synchronized(self) {
+        if (!_observing) return;
+        notify_cancel(_changeToken);
+        _observing = NO;
+    }
 }
 
 - (NSDictionary *)loadRoot {
@@ -163,6 +194,17 @@ static NSString *const kKillSwitchPath =
 }
 
 - (void)pruneMissingApplications {
+    // Called from the main thread and from the background reconciler; one
+    // prune at a time so two writers cannot interleave plist updates.
+    static dispatch_queue_t pruneQueue;
+    static dispatch_once_t pruneOnce;
+    dispatch_once(&pruneOnce, ^{
+        pruneQueue = dispatch_queue_create("com.pavunato.carsurf.prune", DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_sync(pruneQueue, ^{ [self pruneMissingApplicationsLocked]; });
+}
+
+- (void)pruneMissingApplicationsLocked {
     // LaunchServices is the source of truth only in SpringBoard. In CarPlay,
     // app, and preferences processes a partial/sandboxed view could make a
     // healthy entry look absent and accidentally delete the user's choice.
@@ -333,7 +375,9 @@ static NSString *const kKillSwitchPath =
     // the global defaults, so the prefs UI can expose one set of sliders that
     // applies everywhere and still allow a single app to deviate.
     __block NSMutableDictionary *merged = [NSMutableDictionary new];
+    __block NSDictionary *sourceRoot = nil;
     dispatch_sync(_queue, ^{
+        sourceRoot = _root;
         NSDictionary *defaults = _root[@"defaults"];
         if ([defaults isKindOfClass:NSDictionary.class]) [merged addEntriesFromDictionary:defaults];
 
@@ -348,7 +392,11 @@ static NSString *const kKillSwitchPath =
 
     CSAppOptions *options = [[CSAppOptions alloc] initWithBundleIdentifier:bundleIdentifier
                                                                    dictionary:merged];
-    dispatch_barrier_async(_queue, ^{ _optionsCache[bundleIdentifier] = options; });
+    // Skip the cache write if a reload replaced the root meanwhile, so stale
+    // options can never outlive the reload that cleared the cache.
+    dispatch_barrier_async(_queue, ^{
+        if (_root == sourceRoot) _optionsCache[bundleIdentifier] = options;
+    });
     return options;
 }
 
