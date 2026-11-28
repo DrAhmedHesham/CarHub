@@ -54,7 +54,7 @@
 
 **Apps.** Every app as an icon grid, your car apps first. Tap an app to add it; tap an app that is on your car to customize it. Search finds any app, and adding a video app offers a one-tap video setup.
 
-**Customize.** A live preview of your car screen with Orientation and Scale (Auto by default), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
+**Customize.** A live preview of your car screen with Orientation, Interface and Scale (Auto by default), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
 
 ## Requirements
 
@@ -108,185 +108,81 @@ Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps yo
 
 ### 1.0.5
 
-- Apps that take a while to build their first screen on a cold start (YouTube) are no longer given up on after four seconds; CarHub keeps the launch icon up and waits up to 30 more seconds.
-
-<details>
-<summary><b>Technical details</b></summary>
-
-| Area | Change |
-|---|---|
-| `apptweak/CSMirror.m` | After the 240 per-frame attempts (about 4 s), the transplant keeps polling every 250 ms for up to 30 s while the car scene stays attached; the launch placeholder stays up meanwhile. |
-
-</details>
+- Apps that are slow to build their first screen on a cold start, like YouTube, are no longer given up on after four seconds. After 240 per-frame attempts the transplant keeps checking every 250 ms for up to 30 s while the car scene stays attached, with the app's icon on the car meanwhile (`apptweak/CSMirror.m`).
 
 ### 1.0.4
 
-- Auto scale now draws apps 1:1 in the car's own points, like a stock CarPlay app. Shrinking below 1x made some video players (Smarters) stop playing; it is now a manual choice only.
-- Fixed YouTube quitting at launch, caused by a multi-window change in 1.0.3 that is now reverted.
-- If an app keeps quitting right after launch with the iPad interface, it falls back to the iPhone interface on its own.
-
-<details>
-<summary><b>Technical details</b></summary>
-
-| Area | Change |
-|---|---|
-| `apptweak/CSSceneBridge.m` | `CSEffectiveScale` returns 1.0 for Auto; the 320-point canvas fit is gone. |
-| `apptweak/CSSceneBridge.m` | Reverted the `-[UIApplication supportsMultipleScenes]` override and the extra manifest class lookups from 1.0.3. |
-| `apptweak/CSTraits.m` | Launch counter in the app's tmp folder (`carhub-launch.plist`). Two launches in a row that end within 20 s with iPad set `padBlocked`, which forces the Phone idiom until Interface is set to iPhone. |
-| `prefs/CSCarPreview.m`, `CSAppOptionsController.m` | Preview uses 1.0 for Auto; the footer explains scales below 1x. |
-
-</details>
+- Auto scale draws apps 1:1 in the car's own points, like a stock CarPlay app. Below 1x the window is larger than the car screen and some video players (IPTV Smarters) stop drawing, so that is a manual choice only now. `CSEffectiveScale` returns 1.0 for Auto (`apptweak/CSSceneBridge.m`), and the preview and footer match (`prefs/CSCarPreview.m`, `CSAppOptionsController.m`).
+- Fixed YouTube quitting at launch on iOS 17 by reverting the `-[UIApplication supportsMultipleScenes]` override and extra manifest class lookups from 1.0.3 (`apptweak/CSSceneBridge.m`).
+- An app that quits within 20 s of launch twice in a row with the iPad interface falls back to iPhone. The count lives in the app's tmp folder (`carhub-launch.plist`); switching Interface to iPhone and back retries iPad (`apptweak/CSTraits.m`).
 
 ### 1.0.3
 
-- The Interface option is back: iPhone (default) or iPad, per app.
-- Fixed apps opened from the car staying blank: the launch icon shown while an app starts was mistaken for the app's own window.
-- Apps that support more than one window report it while CarHub is bridging them (reverted in 1.0.4).
-
-<details>
-<summary><b>Technical details</b></summary>
-
-| Area | Change |
-|---|---|
-| `apptweak/CSMirror.m` | `CSTransplantSourceWindow` skips the launch placeholder window, which sits on the car scene and was being taken for the app's own window. |
-| `shared/CSConfig.m`, `prefs/CSCarPreview.m` | `idiomMode` honored again (iPad stores 2, iPhone removes the key); Interface segment back in the preview cell. |
-| `apptweak/CSSceneBridge.m` | Overrode `-[UIApplication supportsMultipleScenes]` while bridging (reverted in 1.0.4). |
-
-</details>
+- The Interface option is back: iPhone (default) or iPad, per app. `idiomMode` is honored again, iPad stores 2 and iPhone removes the key (`shared/CSConfig.m`, `prefs/CSCarPreview.m`).
+- Fixed apps opened from the car staying blank. The launch icon window sits on the car scene and was taken for the app's own window; `CSTransplantSourceWindow` now skips it (`apptweak/CSMirror.m`).
+- Apps reported multiple-window support while bridged (reverted in 1.0.4).
 
 ### 1.0.2
 
-- Adapts to every car: Orientation and Scale default to **Auto**. Auto picks Wide for apps that rotate and Tall for portrait-only apps, and fits the scale to the car screen's real height.
-- Apps are always shown with their iPhone interface; the Interface option is gone (CarPlay and iPad interfaces broke many layouts).
-- Apps that use scenes but only one window, like recent YouTube versions, are moved to the car instead of waiting for a second window that never comes. This fixes YouTube not opening on iOS 17.
-- An app's haptic feedback no longer vibrates the iPhone while the app is on the car.
-
-<details>
-<summary><b>Technical details</b></summary>
-
-| Area | Change |
-|---|---|
-| `apptweak/CSSceneBridge.m` | Auto orientation: Tall only when the app's `UISupportedInterfaceOrientations` lists no landscape. Auto scale when no `scale` key is stored (`scaleIsAuto`). |
-| `apptweak/CSMirror.m` | `CSAppIsSingleWindowOnly` treats a manifest without `UIApplicationSupportsMultipleScenes` as single window, so such apps use transplant mode. |
-| `apptweak/CSTraits.m` | `UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator` and `UINotificationFeedbackGenerator` are muted while the app is bridged to the car. |
-| `shared/CSConfig.m` | Layout defaults to Auto; the idiom is always Phone. |
-
-</details>
+- Orientation and Scale default to **Auto**. Tall is picked only when the app's `UISupportedInterfaceOrientations` lists no landscape, and Auto scale applies when no `scale` key is stored (`apptweak/CSSceneBridge.m`, `shared/CSConfig.m`).
+- Apps always use their iPhone interface; the Interface option was removed because CarPlay and iPad idioms broke many layouts.
+- Apps whose scene manifest lacks `UIApplicationSupportsMultipleScenes`, like recent YouTube, are treated as single window and moved to the car instead of waiting for a second scene that never comes (`CSAppIsSingleWindowOnly` in `apptweak/CSMirror.m`). This fixed YouTube not opening on iOS 17.
+- Haptics no longer vibrate the iPhone while the app is on the car: `UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator` and `UINotificationFeedbackGenerator` are muted while bridged (`apptweak/CSTraits.m`).
 
 ### 1.0.1
 
-- Apps that are on the car write their log again. With libSandy installed their log lines were silently lost, which hid what went wrong inside them.
-- Share Logs adds a one-line summary of each crash from the last two days (app, time, crash type and reason).
-- iOS 17: newly enabled apps appear on the car right away. If a release offers no live refresh, CarHub briefly restarts only the CarPlay screen instead of waiting for the next reconnect.
-
-<details>
-<summary><b>Technical details</b></summary>
-
-| Area | Change |
-|---|---|
-| `shared/CSLog.m` | Each candidate log path is opened before it is chosen, so sandboxed apps fall back to their own tmp folder instead of dropping lines. |
-| `prefs/CSSubpages.m` | `CSAppendCrashSummaries` reads the header of each `.ips` report from the last two days. |
-| `sbtweak/CSCarKitPolicy.m` | iOS 16/17 live refresh through the captured `DBIconModel`; `CSRestartCarPlaySoon` when no refresh path exists. |
-
-</details>
+- Apps on the car write their log again. With libSandy installed their lines were silently lost; each log path is now opened before it is chosen, so sandboxed apps fall back to their own tmp folder (`shared/CSLog.m`).
+- Share Logs adds a one-line summary of each crash report from the last two days: app, time, crash type and reason (`CSAppendCrashSummaries` in `prefs/CSSubpages.m`).
+- iOS 16 and 17: newly enabled apps appear on the car right away through the captured `DBIconModel`. Where no live refresh exists, only the CarPlay screen restarts (`CSRestartCarPlaySoon` in `sbtweak/CSCarKitPolicy.m`).
 
 ### 1.0.0
 
 The first CarHub release, based on CarSurf 0.2.9-1, shipped as its own package (`com.drahmedhesham.carhub`). Internal identifiers such as the preferences domain and the `carsurf-*` tools are unchanged, so settings carry over and changes stay easy to send upstream.
 
-<details>
-<summary><b>Technical details</b></summary>
+**Dashboard and app life cycle**
 
-#### Dashboard and app life cycle
+- Enabling or disabling an app refreshes the CarPlay home screen in place, with new icons on the first page. iOS 16 and 17 use `DBDashboardHomeViewController -_handleAppLibraryRefresh`, since `DBApplicationController` only exists from iOS 18 (`sbtweak/CSCarKitPolicy.m`).
+- Native CarPlay entitlements are checked with CarHub's own answers suppressed, so a newly enabled app is no longer mistaken for a native CarPlay app and skipped; dashboard work is skipped when only display settings change (`sbtweak/CSCarKitPolicy.m`).
+- Phone and car hand-off for transplanted apps, following a recreated phone scene; hand-off cards forward the app's messages to its real root controller (`apptweak/CSMirror.m`).
+- The transplant retries every frame, and the car shows the app's icon while the app builds its UI (`apptweak/CSMirror.m`).
+- Crash-loop protection: three unstable starts of SpringBoard or CarPlay in a row turn CarHub off before it loads (`sbtweak/CSSystem.m`).
 
-| Area | Change |
-|---|---|
-| `sbtweak/CSCarKitPolicy.m` | iOS 16/17: enabling or disabling an app refreshes the CarPlay home screen through `DBDashboardHomeViewController -_handleAppLibraryRefresh` (there is no `DBApplicationController` before iOS 18). New icons go on the first page. |
-| `sbtweak/CSCarKitPolicy.m` | Native CarPlay entitlements are checked with CarHub's own answers suppressed, so a newly enabled app is no longer mistaken for a native CarPlay app and skipped. |
-| `sbtweak/CSCarKitPolicy.m` | Dashboard work is skipped entirely when only display settings change. |
-| `apptweak/CSMirror.m` | Phone and car hand-off for transplanted apps, following a recreated phone scene; hand-off cards forward the app's own messages to its real root controller. |
-| `apptweak/CSMirror.m` | The transplant retries every frame, and the car shows the app's icon while the app builds its UI. |
-| `sbtweak/CSSystem.m` | Crash-loop protection: three unstable starts of SpringBoard or CarPlay in a row turn CarHub off before it loads. |
+**Display and video**
 
-#### Display and video
+- Orientation, scale and interface apply live to apps already on the car, with a size transition so the app lays out again (`apptweak/CSSceneBridge.m`, `CSMirror.m`, `CSTraits.m`).
+- Fill Screen sets aspect-fill on `AVPlayerLayer` and `AVSampleBufferDisplayLayer` on the car display, and Video Delay shifts the presentation time of frames enqueued on `AVSampleBufferDisplayLayer` (`apptweak/CSVideoFill.m`).
 
-| Area | Change |
-|---|---|
-| `apptweak/CSSceneBridge.m`, `CSMirror.m`, `CSTraits.m` | Orientation, scale and interface apply live to apps already on the car, with a size transition so the app lays out again. |
-| `apptweak/CSVideoFill.m` | Fill Screen sets aspect-fill on `AVPlayerLayer` and `AVSampleBufferDisplayLayer` on the car display. |
-| `apptweak/CSVideoFill.m` | Video Delay shifts the presentation time of frames enqueued on `AVSampleBufferDisplayLayer`. |
+**Power**
 
-#### Power
+- No repeating 5 s timer in SpringBoard and CarPlay; missing-app checks run on change notifications and use `-isInstalled`, so they actually detect uninstalls (`sbtweak/CSCarKitPolicy.m`).
+- Apps that are not enabled stop at once, without loading libSandy or listening for changes (`apptweak/CSApp.m`, `shared/CSConfig.m`).
+- The standby display link mirrors pause and frame rate and idles at 10 Hz while the car link ticks; its retain cycle is fixed (`apptweak/CSDisplayLink.m`).
+- Stack captures and diagnostics only with verbose logging; one open log file, `strftime`, rotation at 2 MB (`shared/CSLog.m`).
+- No full app scan at SpringBoard startup; the rewritten scene manifest is cached per app (`sbtweak/CSSystem.m`, `CSSceneManifestSpoof.m`).
 
-| Area | Change |
-|---|---|
-| `sbtweak/CSCarKitPolicy.m` | Removed a repeating 5 s timer in SpringBoard and CarPlay; missing-app checks run on change notifications, and use `-isInstalled` so they actually detect uninstalls. |
-| `apptweak/CSApp.m`, `shared/CSConfig.m` | Apps that are not enabled stop at once, without loading libSandy or listening for changes. |
-| `apptweak/CSDisplayLink.m` | The standby display link mirrors pause and frame rate and idles at 10 Hz while the car link ticks; its retain cycle is fixed. |
-| `shared/CSLog.m`, `sbtweak/*` | Stack captures and diagnostics only with verbose logging; one open log file, `strftime`, rotation at 2 MB. |
-| `sbtweak/CSSystem.m`, `CSSceneManifestSpoof.m` | No full app scan at SpringBoard startup; the rewritten scene manifest is cached per app. |
+**Correctness**
 
-#### Correctness
+- Prune, pinned dashboard objects and icon-state caches are locked (`shared/CSConfig.m`, `sbtweak/CSCarKitPolicy.m`).
+- A missing preferences file means off, and the stale relay is removed (`shared/CSConfigLocation.m`, `CSRelay.m`, `carsurf-helperd.m`).
+- Settings re-reads the preferences file when another process changed it, instead of writing back an outdated copy (`prefs/CSPrefsStore.m`).
+- `aggressiveEntitlements` is read from CarHub's preferences (`sbtweak/CSEntitlementSpoof.m`).
 
-| Area | Change |
-|---|---|
-| `shared/CSConfig.m`, `sbtweak/CSCarKitPolicy.m` | Prune, pinned dashboard objects and icon-state caches are locked. |
-| `shared/CSConfigLocation.m`, `CSRelay.m`, `carsurf-helperd.m` | A missing preferences file means off, and the stale relay is removed. |
-| `prefs/CSPrefsStore.m` | Settings re-reads the preferences file when another process changed it instead of writing back an outdated copy. |
-| `sbtweak/CSEntitlementSpoof.m` | `aggressiveEntitlements` is read from CarHub's preferences. |
+**Settings and packaging**
 
-#### Settings and packaging
+- New settings: home banner, app grid, per-app page with live car preview, Fill Screen, per-app Video Delay, presets, Help & Logs with Share Logs (`prefs/`).
+- New package that replaces CarSurf; uninstall removes the relay and logs, purge also removes settings (`control`, `layout/DEBIAN/postrm`).
 
-| Area | Change |
-|---|---|
-| `prefs/` | New settings: home banner, app grid, per-app page with live car preview, scale reset, Fill Screen, per-app Video Delay, presets, Help & Logs with Share Logs. |
-| `control`, `layout/DEBIAN/postrm` | New package that replaces CarSurf; uninstall removes the relay and logs, purge also removes settings. |
+## Support
 
-</details>
+Open **Help & Logs** in Settings, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs > Email to CarHub Support**.
 
-## FAQ
-
-<details>
-<summary><b>Why are there black bars beside videos?</b></summary>
-
-Car displays are much wider than 16:9 (often around 2.7:1), so a fitted video leaves bars on both sides. Turn on **Fill Screen with Video** for that app to cover the whole display; it trims a little off the top and bottom.
-</details>
-
-<details>
-<summary><b>The picture is ahead of the sound.</b></summary>
-
-Your car buffers audio longer than it tells iOS. Tap the app in **Apps**, play a video with someone talking, and raise **Video Delay** until lips and sound match. It works with YouTube and most streaming players.
-</details>
-
-<details>
-<summary><b>What is Tall for?</b></summary>
-
-Some apps only work upright and look stretched when made wide. Tall gives them a phone-shaped column. For nearly everything else, use Wide.
-</details>
-
-<details>
-<summary><b>CarHub turned itself off.</b></summary>
-
-That is crash-loop protection: SpringBoard or CarPlay restarted several times in a row, so CarHub stepped aside. Settings explains what happened and offers **Turn Back On**. If it keeps happening, try disabling other tweaks that load into SpringBoard.
-</details>
-
-<details>
-<summary><b>How do I report a problem?</b></summary>
-
-Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs** and choose **Email to CarHub Support**. It sends one file with everything needed to look into it.
-</details>
-
-<details>
-<summary><b>Something went wrong and I can't reach Settings.</b></summary>
-
-Turn CarHub off without uninstalling it:
+If you can't reach Settings, turn CarHub off without uninstalling it:
 
 ```sh
 ssh root@<device> 'touch /var/mobile/Library/Preferences/.carsurf-disable'
 ```
 
 Switching CarHub back on in Settings removes that file.
-</details>
 
 ## Credits
 
