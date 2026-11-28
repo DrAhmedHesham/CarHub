@@ -1,186 +1,198 @@
-# CarSurf
+<p align="center">
+  <img src="assets/icon.png" width="132" alt="CarHub icon">
+</p>
 
-Run any installed iOS app on your CarPlay head unit — what CarBridge did,
-rebuilt for the iOS 15–18 CarPlay pipeline. Targets **iOS 18.5**, arm64 +
-arm64e, rootless.
+<h1 align="center">CarHub</h1>
 
-CarBridge stopped at iOS 13 because CarPlay's UI moved out of SpringBoard
-into its own process and the entitlement gate moved into
-`CarPlaySupport.framework`. This is a fresh implementation, not a port.
+<p align="center"><b>Every app, on CarPlay.</b></p>
 
-Measured working on iOS 18.5 (iPhone 11, rootless) and iOS 16.7.12 (iPhone X,
-RootHide).
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.0.0-30d158?style=flat-square" alt="version 1.0.0">
+  <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
+  <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
+  <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
+  <img src="https://img.shields.io/badge/built%20with-Theos-e07b39?style=flat-square" alt="built with Theos">
+</p>
 
-## What it does
+<p align="center">
+  Put any app on your car's display with its full interface, touch and all.<br>
+  Turn it on, pick your apps, drive.
+</p>
 
-- **Any app you pick appears on the CarPlay dashboard** with a real, interactive
-  `UIWindowScene`. Touch, gestures, keyboard, video, and modals all work — the
-  app is running an ordinary second window scene and does not know it is a car.
-- **Apps that already support CarPlay show their real interface**, not Apple's
-  cut-down template UI. Vietmap, YouTube Music, and Zalo put their full phone app
-  on the head unit.
-- **The phone keeps its own screen** when the app supports multiple scenes. Apps
-  with no `UIApplicationSceneManifest` get transplant mode: the UI moves to the
-  car and comes back when you unplug.
-- **Per-app Orientation, Layout, and Scale**, over global defaults. Fill the
-  landscape area or use a centered 9:16 column, build the UI as iPhone or iPad,
-  and scale 0.5×–2×.
-- **Nothing is written to the app.** No re-signing, no trustcache, no per-app
-  dylib, no backups to restore. App Store updates do not break it.
+<p align="center">
+  <img src="assets/screenshots/home.png" width="31%" alt="CarHub home in Settings">&nbsp;
+  <img src="assets/screenshots/apps.png" width="31%" alt="Choosing apps for the car">&nbsp;
+  <img src="assets/screenshots/app.png" width="31%" alt="An app's car display settings">
+</p>
 
-## How an app gets on the dashboard
+<p align="center">
+  <a href="#highlights">Highlights</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#changelog">Changelog</a>
+</p>
 
-Entirely at runtime, from inside SpringBoard and the CarPlay UI processes. The
-app's bundle, executable, entitlements, and signature are never touched.
+---
 
-- **iOS 18+** — CarKit decides. CarSurf re-runs CarKit's own declaration factory
-  with a narrow stand-in for the entitlement argument, injects a real
-  `DBApplicationInfo` into the dashboard roster, and promotes the resulting
-  `CRCarPlayAppPolicy`.
-- **iOS 15–17** — LaunchServices decides. `CSSceneManifestSpoof.m` answers the
-  typed entitlement getters for allowlisted bundles only.
+## Highlights
 
-`CSUsesRuntimeCarPlayAdmission()` in `CSSystem.m` picks which one runs. Details
-and the list of approaches that broke CarPlay:
-[docs/ios18-runtime-carplay-admission.md](docs/ios18-runtime-carplay-admission.md).
+| Feature | What it does |
+|---|---|
+| **Any app, full screen** | Pick an app and it shows up on the CarPlay home screen with its real interface. Touch, keyboard, video and menus all work. |
+| **Instant** | Turn an app on or off and its icon appears or disappears on the car right away, on the first page. No respring, no reconnect. |
+| **Phone and car hand-off** | Open the app on your iPhone and it moves there; the car shows a card to bring it back. Leave it on the phone and it returns to the car. |
+| **Made for wide screens** | Wide or Tall layout, iPhone or iPad interface and scale from 0.1 to 2x, with a live preview of your car screen. Changes show on the car as you make them. |
+| **Fill Screen for video** | Zoom video to cover the whole car display instead of sitting between black bars. |
+| **Video Delay** | Many cars play sound later than the picture. One slider lines them up again, for every app or per app. |
+| **Stable by design** | Crash-loop protection switches CarHub off if CarPlay keeps restarting, and the app itself is never modified. |
+| **Light on battery** | No background timers, nothing running in apps you have not enabled, and work only happens when something changes. |
 
-An app that ships its own CarPlay interface is bridged too — that interface
-is usually cut-down, and putting the real one on the head unit is the point.
-CarPlay is never allowed to build a template scene for it: its
-`com.apple.developer.carplay-*` entitlements are answered as absent and its
-`CPTemplateApplication*` scene roles are hidden, so CarPlay hands it a plain
-window scene. Rewriting a template scene *after* CarPlay built one throws
-inside `+[UIScene _sceneForFBSScene:create:withSession:connectionOptions:]`
-and kills the app on every launch — that crashed Waze and Vietmap on both
-16.7.12 and 18.5. The bridge now declines that rewrite and lets the app keep
-its own UI for that launch.
+## Settings
 
-`carsurf-helperd` is a small root daemon with one job: mirror preferences to a
-relay file that sandboxed apps can read. It does not patch anything.
+**Home.** A status banner, the main switch, your car apps at a glance, the car-wide Video Delay, and Help & Logs.
 
-## Build
+**Apps.** Every app as an icon grid. Tap to put an app on the car or take it off, hold for **Customize**. Search finds any app, and turning on a video app offers a one-tap video setup.
+
+**Customize.** A live preview of your car screen with Wide/Tall, Interface and Scale (one tap back to 1.00×), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
+
+## Requirements
+
+| Requirement | Supported |
+|---|---|
+| **iOS** | 15.0 to 18.x |
+| **Jailbreak** | Rootless (Dopamine, palera1n and similar) |
+| **Dependencies** | ElleKit or Substrate, PreferenceLoader |
+| **Recommended** | [libSandy](https://github.com/opa334/libSandy) |
+
+CarHub replaces CarSurf (`com.pavunato.carsurf`) when installed and keeps its settings.
+
+## Install
+
+Build with [Theos](https://theos.dev) and an iOS 16.5 or newer SDK:
 
 ```sh
-# one-time
-git clone --recursive https://github.com/theos/theos.git ~/theos
-# install an SDK into ~/theos/sdks (16.5 or newer)
-brew install ldid dpkg
-
 export THEOS=~/theos
 make package FINALPACKAGE=1
 ```
 
-The `.deb` lands in `packages/`:
-
-| Path | What |
-|------|------|
-| `Library/MobileSubstrate/DynamicLibraries/CSSystem.dylib` | SpringBoard + CarPlay UI: dashboard roster, CarKit admission and policy |
-| `Library/MobileSubstrate/DynamicLibraries/CSApp.dylib` | every enabled app: scene role rewriting, traits, scaling |
-| `Library/PreferenceBundles/CSPrefs.bundle` | Settings pane |
-| `Library/LaunchDaemons/com.pavunato.carsurf.helperd.plist` | keeps `carsurf-helperd` running |
-| `usr/local/libexec/carsurf-helperd` | writes the preferences relay |
-| `usr/local/bin/carsurf-audit` | checks every hooked private symbol still exists on this iOS build |
-| `usr/local/bin/carsurf-logs`, `carsurf-classes` | on-device diagnostics. Debug builds also carry `carsurf-apps`, `carsurf-prefstest`, `carsurf-notify` and `carsurf-vehicle`; nothing in the tweak invokes any of them. |
-
-## Install
+Copy the package to your device and install it:
 
 ```sh
-scp packages/com.pavunato.carsurf_*.deb root@<device>:/tmp/
-ssh root@<device> 'dpkg -i /tmp/com.pavunato.carsurf_*.deb && killall -9 SpringBoard'
+DEB=$(ls -t packages/*.deb | head -1)
+scp "$DEB" root@<device>:/tmp/carhub.deb
+ssh root@<device> 'dpkg -i /tmp/carhub.deb && killall -9 SpringBoard'
 ```
 
-Then in **Settings → CarSurf**: turn on **Enable CarSurf**, open **Apps**, pick
-one app, and turn on **Enable for CarPlay**. It appears on the dashboard live —
-no respring, no reconnect.
+Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps you want on your car.
 
-`libSandy` is recommended, not required — see *Preferences and the sandbox*.
+## FAQ
 
-## Verify it works before blaming the car
+<details>
+<summary><b>Why are there black bars beside videos?</b></summary>
 
-Run the audit first. It checks on your actual device that every private symbol
-the tweak hooks still exists:
+Car displays are much wider than 16:9 (often around 2.7:1), so a fitted video leaves bars on both sides. Turn on **Fill Screen with Video** for that app to cover the whole display; it trims a little off the top and bottom.
+</details>
 
-```sh
-ssh root@<device> carsurf-audit
-```
+<details>
+<summary><b>The picture is ahead of the sound.</b></summary>
 
-A line marked `[required]` and `MISSING` means bridging cannot work on that build
-and the selector names need updating. The tweak skips missing hooks rather than
-crashing, so a rename looks like "nothing happens", not a boot loop.
+Your car buffers audio longer than it tells iOS. Open **Video Delay**, play a video with someone talking, and raise the delay until lips and sound match. It works with YouTube and most streaming players.
+</details>
 
-Then watch the hooks land. **iOS ships no `log` binary** (and in zsh `log` is a
-shell built-in that silently swallows `log show ...`), so the tweak writes its
-own file:
+<details>
+<summary><b>What is Tall for?</b></summary>
 
-```sh
-ssh root@<device> carsurf-logs        # print everything
-ssh root@<device> carsurf-logs -c     # clear
-```
+Some apps only work upright and look stretched when made wide. Tall gives them a phone-shaped column. For nearly everything else, use Wide.
+</details>
 
-Turn on **Verbose Logging** in the prefs pane for the detailed stream. A healthy
-launch looks roughly like:
+<details>
+<summary><b>CarHub turned itself off.</b></summary>
 
-```
-[system/CarPlay]  CarPlaySupport is now loaded — installing hooks
-[applist/CarPlay] app list: 214 installed -> 7 listed (5 genuine CarPlay apps)
-[app/YourApp]     bridging enabled for com.example.yourapp
-[scene/YourApp]   scene bridge installed (configuration=1, role=1, multiScene=1)
-[scene/YourApp]   rewriting scene role CPTemplateApplicationSceneSessionRoleApplication -> UIWindowSceneSessionRoleApplication
-[scene/YourApp]   car scene connected (mode=1, scale=1.00)
-```
+That is crash-loop protection: SpringBoard or CarPlay restarted several times in a row, so CarHub stepped aside. Settings explains what happened and offers **Turn Back On**. If it keeps happening, try disabling other tweaks that load into SpringBoard.
+</details>
 
-Debugging method, device addresses, and log locations:
-[docs/troubleshooting-framework.md](docs/troubleshooting-framework.md).
+<details>
+<summary><b>How do I report a problem?</b></summary>
 
-## If the device will not boot
+Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs**. It creates one file with everything needed to look into it.
+</details>
 
-Injecting into SpringBoard always carries that risk. The tweak reads its kill
-switch *before* installing a single hook:
+<details>
+<summary><b>Something went wrong and I can't reach Settings.</b></summary>
+
+Turn CarHub off without uninstalling it:
 
 ```sh
 ssh root@<device> 'touch /var/mobile/Library/Preferences/.carsurf-disable'
 ```
 
-That disables it entirely without uninstalling. Delete the file to re-enable.
-`CS_SAFE=1` in a process's environment does the same for that one process.
+Switching CarHub back on in Settings removes that file.
+</details>
 
-## Preferences and the sandbox
+> [!WARNING]
+> CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
-Config lives at `/var/mobile/Library/Preferences/com.pavunato.carsurf.plist`.
-App sandboxes deny that directory, so `CSApp.dylib` reads it one of two ways:
+## Changelog
 
-1. **libSandy** (`SystemGroupContainers` profile) — the clean path.
-2. **Relay file** — `carsurf-helperd` and SpringBoard mirror the preferences to
-   `/var/jb/Library/CarSurf/relay.plist`, mode 0644 (older installs fall back to
-   `/var/tmp/.carsurf-relay.plist`).
+### 1.0.0
 
-If neither works the app-side tweak sees no config, treats itself as disabled,
-and installs nothing. A sandbox failure degrades to "the tweak does nothing",
-never to undefined behaviour.
+The first CarHub release, based on CarSurf 0.2.9-1, shipped as its own package (`com.drahmedhesham.carhub`). Internal identifiers such as the preferences domain and the `carsurf-*` tools are unchanged, so settings carry over and changes stay easy to send upstream.
 
-## Per-app options
+<details>
+<summary><b>Full technical changelog</b></summary>
 
-| Option | Default | When to change it |
-|--------|---------|-------------------|
-| Render Scale | 1.0 | Below 1.0 fits more UI on screen; above 1.0 enlarges controls. |
-| Layout | Horizontal | Auto, Horizontal, or a centered 9:16 Vertical viewport. Global and per-app. |
-| Interface Idiom | iPhone | Leave on iPhone. Apps that branch on `traitCollection.userInterfaceIdiom` see `.carPlay` otherwise and often render nothing. |
+#### Dashboard and app life cycle
 
-## Known limits
+| Area | Change |
+|---|---|
+| `sbtweak/CSCarKitPolicy.m` | iOS 16/17: enabling or disabling an app refreshes the CarPlay home screen through `DBDashboardHomeViewController -_handleAppLibraryRefresh` (there is no `DBApplicationController` before iOS 18). New icons go on the first page. |
+| `sbtweak/CSCarKitPolicy.m` | Native CarPlay entitlements are checked with CarHub's own answers suppressed, so a newly enabled app is no longer mistaken for a native CarPlay app and skipped. |
+| `sbtweak/CSCarKitPolicy.m` | Dashboard work is skipped entirely when only display settings change. |
+| `apptweak/CSMirror.m` | Phone and car hand-off for transplanted apps, following a recreated phone scene; hand-off cards forward the app's own messages to its real root controller. |
+| `apptweak/CSMirror.m` | The transplant retries every frame, and the car shows the app's icon while the app builds its UI. |
+| `sbtweak/CSSystem.m` | Crash-loop protection: three unstable starts of SpringBoard or CarPlay in a row turn CarHub off before it loads. |
 
-- **Apps with no scene manifest** get transplant mode — the phone goes blank
-  until you unplug. A view controller can only belong to one window; duplicating
-  the render tree gives a picture you cannot touch.
-- **Non-touch head units** (knob/joystick) are not handled. The scene is a plain
-  `UIWindowScene`, so it takes touches but has no UIKit focus support.
-- **DRM video** may refuse to render on a non-main display. That decision is in
-  the media stack, not UIKit.
-- **CarPlay's own template apps** are untouched — the tweak only adds scenes.
-- **Dashboard-widget and instrument-cluster scene roles** are deliberately left
-  alone. A full app UI where the car expects a small widget is not an
-  improvement.
+#### Display and video
 
-## Safety and driving
+| Area | Change |
+|---|---|
+| `apptweak/CSSceneBridge.m`, `CSMirror.m`, `CSTraits.m` | Orientation, scale and interface apply live to apps already on the car, with a size transition so the app lays out again. |
+| `apptweak/CSVideoFill.m` | Fill Screen sets aspect-fill on `AVPlayerLayer` and `AVSampleBufferDisplayLayer` on the car display. |
+| `apptweak/CSVideoFill.m` | Video Delay shifts the presentation time of frames enqueued on `AVSampleBufferDisplayLayer`. |
 
-This renders app UI on a screen in a moving vehicle. CarPlay's app restrictions
-exist for a reason. Use it parked.
+#### Power
+
+| Area | Change |
+|---|---|
+| `sbtweak/CSCarKitPolicy.m` | Removed a repeating 5 s timer in SpringBoard and CarPlay; missing-app checks run on change notifications, and use `-isInstalled` so they actually detect uninstalls. |
+| `apptweak/CSApp.m`, `shared/CSConfig.m` | Apps that are not enabled stop at once, without loading libSandy or listening for changes. |
+| `apptweak/CSDisplayLink.m` | The standby display link mirrors pause and frame rate and idles at 10 Hz while the car link ticks; its retain cycle is fixed. |
+| `shared/CSLog.m`, `sbtweak/*` | Stack captures and diagnostics only with verbose logging; one open log file, `strftime`, rotation at 2 MB. |
+| `sbtweak/CSSystem.m`, `CSSceneManifestSpoof.m` | No full app scan at SpringBoard startup; the rewritten scene manifest is cached per app. |
+
+#### Correctness
+
+| Area | Change |
+|---|---|
+| `shared/CSConfig.m`, `sbtweak/CSCarKitPolicy.m` | Prune, pinned dashboard objects and icon-state caches are locked. |
+| `shared/CSConfigLocation.m`, `CSRelay.m`, `carsurf-helperd.m` | A missing preferences file means off, and the stale relay is removed. |
+| `prefs/CSPrefsStore.m` | Settings re-reads the preferences file when another process changed it instead of writing back an outdated copy. |
+| `sbtweak/CSEntitlementSpoof.m` | `aggressiveEntitlements` is read from CarHub's preferences. |
+
+#### Settings and packaging
+
+| Area | Change |
+|---|---|
+| `prefs/` | New settings: home banner, app grid, per-app page with live car preview, scale reset, Fill Screen, per-app Video Delay, presets, Help & Logs with Share Logs. |
+| `control`, `layout/DEBIAN/postrm` | New package that replaces CarSurf; uninstall removes the relay and logs, purge also removes settings. |
+
+</details>
+
+## Credits
+
+- [pavunato](https://github.com/pavunato) for CarSurf, which CarHub is built on
+- CarBridge, for proving the idea on earlier iOS versions
+- [opa334](https://github.com/opa334) for libSandy
+
+<p align="center"><sub>CarHub by <a href="https://github.com/DrAhmedHesham">Ahmed Hesham</a></sub></p>
