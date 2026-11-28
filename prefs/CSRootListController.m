@@ -1,248 +1,157 @@
 #import "CSRootListController.h"
-#import "CSAppListController.h"
+#import "CSAppGridController.h"
+#import "CSSubpages.h"
+#import "CSSettingsCells.h"
 #import "CSPrefsStore.h"
-#import "CSConfig.h"
-#import "CSLayoutSegmentCell.h"
-#import "CSScaleSliderCell.h"
-#import "CSLog.h"
-#import <objc/message.h>
-#import <objc/runtime.h>
+#import "CSPrefsUI.h"
 
+// Home: a graphite banner with the live status, then one short list —
+// Enable CarHub, Apps (opens the app grid), Video Delay, Help & Logs and
+// Source Code. Everything about a single app lives on that app's own page.
 @implementation CSRootListController {
-    // Built once and returned directly. Going through -setSpecifiers: and then
-    // [super specifiers] relies on PSListController's private ivar surviving the
-    // round trip; returning our own array cannot come back empty.
-    NSArray<PSSpecifier *> *_carsurfSpecifiers;
-    BOOL _carsurfReentering;
-}
-
-- (NSArray<PSSpecifier *> *)specifiers {
-    // Settings tears down PSListController's own specifier state when the pane is
-    // backgrounded and rebuilt on resume. The conventional theos pattern survives
-    // that by caching in PS's private _specifiers ivar, which is not exported, so
-    // instead: trust PS's state when it has any, and re-apply ours when it does
-    // not. Without this the pane comes back blank after a trip to the home screen.
-    if (_carsurfReentering) return _carsurfSpecifiers ?: @[];
-
-    _carsurfReentering = YES;
-    NSArray<PSSpecifier *> *stored = [super specifiers];
-    _carsurfReentering = NO;
-    if (stored.count > 0) return stored;
-
-    if (!_carsurfSpecifiers) _carsurfSpecifiers = [self buildSpecifiers];
-
-    _carsurfReentering = YES;
-    [self setSpecifiers:_carsurfSpecifiers];
-    _carsurfReentering = NO;
-
-    CSLogImpl("prefs", "%s restored %lu specifiers after PS state was cleared",
-                object_getClassName(self), (unsigned long)_carsurfSpecifiers.count);
-    return _carsurfSpecifiers;
+    CSHeroHeader *_hero;
 }
 
 - (NSArray<PSSpecifier *> *)buildSpecifiers {
     NSMutableArray<PSSpecifier *> *specifiers = [NSMutableArray new];
 
-    // --- Master switch -----------------------------------------------------
-    PSSpecifier *header = [PSSpecifier groupSpecifierWithName:nil];
-    [header setProperty:@"Puts any app you choose on the CarPlay display. "
-                        @"Changes take effect after a respring."
-                 forKey:@"footerText"];
-    [specifiers addObject:header];
-
-    [specifiers addObject:[self switchNamed:@"Enable CarSurf"
-                                        key:@"enabled"
-                                      scope:@"global"]];
-
-    // --- App picker --------------------------------------------------------
-    // One link, one list: tap an app, flip its switch. See CSAppListController
-    // for why this used to be two separate screens.
-    PSSpecifier *appsGroup = [PSSpecifier groupSpecifierWithName:@"Apps"];
-    [appsGroup setProperty:@"Only the apps you turn on here appear on the car screen. "
-                           @"Everything else on the dashboard stays as CarPlay left it."
+    PSSpecifier *mainGroup = [PSSpecifier groupSpecifierWithName:nil];
+    [mainGroup setProperty:@"Turning CarHub on or off takes effect after a respring. "
+                           @"Everything else applies right away."
                     forKey:@"footerText"];
-    [specifiers addObject:appsGroup];
+    [specifiers addObject:mainGroup];
 
-    PSSpecifier *picker = [PSSpecifier preferenceSpecifierNamed:@"Apps"
-                                                        target:self
-                                                           set:NULL
-                                                           get:@selector(enabledAppSummary:)
-                                                        detail:CSAppListController.class
-                                                          cell:PSLinkListCell
-                                                          edit:Nil];
-    [specifiers addObject:picker];
+    PSSpecifier *enabled = [PSSpecifier preferenceSpecifierNamed:@"Enable CarHub"
+                                                         target:self
+                                                            set:@selector(setEnabled:specifier:)
+                                                            get:@selector(readEnabled:)
+                                                         detail:Nil
+                                                           cell:PSSwitchCell
+                                                           edit:Nil];
+    [enabled setProperty:CSSettingsIcon(@"power", UIColor.systemGreenColor) forKey:@"iconImage"];
+    [specifiers addObject:enabled];
 
-    // --- Display defaults --------------------------------------------------
-    PSSpecifier *displayGroup = [PSSpecifier groupSpecifierWithName:@"Display"];
-    [displayGroup setProperty:@"Defaults for every enabled app; each app can "
-                              @"override them. Scale below 1.0 fits more of the "
-                              @"app on screen, above 1.0 makes controls easier to "
-                              @"hit while driving."
-                       forKey:@"footerText"];
-    [specifiers addObject:displayGroup];
+    [specifiers addObject:[PSSpecifier groupSpecifierWithName:nil]];
+    PSSpecifier *apps = [PSSpecifier preferenceSpecifierNamed:@"Apps"
+                                                      target:self
+                                                         set:NULL
+                                                         get:NULL
+                                                      detail:CSAppGridController.class
+                                                        cell:PSLinkCell
+                                                        edit:Nil];
+    [apps setProperty:CSAppsSummaryCell.class forKey:@"cellClass"];
+    [apps setProperty:CSSettingsIcon(@"square.grid.2x2.fill", UIColor.systemBlueColor) forKey:@"iconImage"];
+    [specifiers addObject:apps];
 
-    PSSpecifier *scale = [PSSpecifier preferenceSpecifierNamed:@"Scale"
+    PSSpecifier *delay = [PSSpecifier preferenceSpecifierNamed:@"Video Delay"
                                                        target:self
-                                                          set:@selector(setValue:specifier:)
-                                                          get:@selector(readValue:)
-                                                       detail:Nil
-                                                         cell:PSSliderCell
+                                                          set:NULL
+                                                          get:@selector(readDelaySummary:)
+                                                       detail:CSCarDelayController.class
+                                                         cell:PSLinkListCell
                                                          edit:Nil];
-    [scale setProperty:@"scale" forKey:@"carsurfKey"];
-    [scale setProperty:@"defaults" forKey:@"carsurfScope"];
-    [scale setProperty:@(kCSMinScale) forKey:@"min"];
-    [scale setProperty:@(kCSMaxScale) forKey:@"max"];
-    [scale setProperty:@(1.0) forKey:@"default"];
-    [scale setProperty:CSScaleSliderCell.class forKey:@"cellClass"];
-    [scale setProperty:@(84.0) forKey:@"height"];
-    [specifiers addObject:[self layoutModeSpecifierForScope:@"defaults"]];
+    [delay setProperty:CSSettingsIcon(@"waveform", UIColor.systemPurpleColor) forKey:@"iconImage"];
+    [specifiers addObject:delay];
 
-    [specifiers addObject:[self idiomModeSpecifierForScope:@"defaults"]];
+    PSSpecifier *aboutGroup = [PSSpecifier groupSpecifierWithName:nil];
+    [aboutGroup setProperty:[NSString stringWithFormat:@"CarHub %@ by Ahmed Hesham\nBased on CarSurf by pavunato",
+                                                       CSCarHubVersion()]
+                     forKey:@"footerText"];
+    [aboutGroup setProperty:@(NSTextAlignmentCenter) forKey:@"footerAlignment"];
+    [specifiers addObject:aboutGroup];
 
-    [specifiers addObject:scale];
-
-    // --- Diagnostics -------------------------------------------------------
-    PSSpecifier *diagnosticsGroup = [PSSpecifier groupSpecifierWithName:@"Diagnostics"];
-    [diagnosticsGroup setProperty:@"Verbose logging records CarSurf's admission and "
-                                  @"scene-bridge activity to /var/mobile/Library/Logs/"
-                                  @"carsurf.log for troubleshooting."
-                           forKey:@"footerText"];
-    [specifiers addObject:diagnosticsGroup];
-
-    [specifiers addObject:[self switchNamed:@"Verbose Logging"
-                                        key:@"verboseLogging"
-                                      scope:@"global"]];
-
-    PSSpecifier *respring = [PSSpecifier preferenceSpecifierNamed:@"Respring"
-                                                          target:self
-                                                             set:NULL
-                                                             get:NULL
-                                                          detail:Nil
-                                                            cell:PSButtonCell
-                                                            edit:Nil];
-    respring.buttonAction = @selector(respring);
-    [respring setProperty:@YES forKey:@"isDestructive"];
-    [specifiers addObject:respring];
-
+    PSSpecifier *help = [PSSpecifier preferenceSpecifierNamed:@"Help & Logs"
+                                                      target:self
+                                                         set:NULL
+                                                         get:NULL
+                                                      detail:CSHelpController.class
+                                                        cell:PSLinkCell
+                                                        edit:Nil];
+    [help setProperty:CSSettingsIcon(@"lifepreserver.fill", UIColor.systemGrayColor) forKey:@"iconImage"];
+    [specifiers addObject:help];
+    [specifiers addObject:[self buttonNamed:@"Source Code" action:@selector(openSourceCode)
+                                       icon:CSSettingsIcon(@"chevron.left.forwardslash.chevron.right",
+                                                           [UIColor colorWithWhite:0.25 alpha:1.0])
+                                destructive:NO]];
     return specifiers;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    CSLogImpl("prefs", "root controller viewDidLoad");
+    NSBundle *bundle = [NSBundle bundleForClass:[self class]];
+    UIImage *logo = [UIImage imageNamed:@"logo" inBundle:bundle compatibleWithTraitCollection:nil];
+    _hero = [[CSHeroHeader alloc] initWithIcon:logo title:@"CarHub" tagline:@"Every app, on CarPlay."];
+    self.table.tableHeaderView = _hero;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    CSLogImpl("prefs", "root controller viewWillAppear (specifiers=%lu)",
-                (unsigned long)[[self specifiers] count]);
+    [self updateStatus];
+    // The Apps row and Video Delay value change on the pages behind them.
+    [self.table reloadData];
 }
 
-#pragma mark - Specifier helpers
-
-- (PSSpecifier *)switchNamed:(NSString *)name key:(NSString *)key scope:(NSString *)scope {
-    PSSpecifier *specifier = [PSSpecifier preferenceSpecifierNamed:name
-                                                           target:self
-                                                              set:@selector(setValue:specifier:)
-                                                              get:@selector(readValue:)
-                                                           detail:Nil
-                                                             cell:PSSwitchCell
-                                                             edit:Nil];
-    [specifier setProperty:key forKey:@"carsurfKey"];
-    [specifier setProperty:scope forKey:@"carsurfScope"];
-    return specifier;
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CSSizeTableHeader(self.table);
 }
 
-- (PSSpecifier *)layoutModeSpecifierForScope:(NSString *)scope {
-    PSSpecifier *specifier =
-        [PSSpecifier preferenceSpecifierNamed:@"Orientation"
-                                        target:self
-                                           set:@selector(setValue:specifier:)
-                                           get:@selector(readValue:)
-                                        detail:Nil
-                                          cell:PSSegmentCell
-                                          edit:Nil];
-    [specifier setProperty:@"layoutMode" forKey:@"carsurfKey"];
-    [specifier setProperty:scope forKey:@"carsurfScope"];
-    [specifier setProperty:CSLayoutSegmentCell.class forKey:@"cellClass"];
-    [specifier setProperty:@(84.0) forKey:@"height"];
-    return specifier;
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    // Crash-loop protection turned CarHub off: say so once, and offer the way back.
+    NSString *note = [NSString stringWithContentsOfFile:CSSafeModeNotePath encoding:NSUTF8StringEncoding error:nil];
+    if (note.length == 0 || self.presentedViewController) return;
+    [NSFileManager.defaultManager removeItemAtPath:CSSafeModeNotePath error:nil];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"CarHub Turned Itself Off"
+                         message:[note stringByAppendingString:@" CarHub was switched off to keep your iPhone "
+                                                               @"stable. If you just changed or removed another "
+                                                               @"tweak, it is safe to turn it back on."]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Keep Off" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Turn Back On" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        [self setEnabled:@YES specifier:nil];
+        [self.table reloadData];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (PSSpecifier *)idiomModeSpecifierForScope:(NSString *)scope {
-    PSSpecifier *specifier =
-        [PSSpecifier preferenceSpecifierNamed:@"Layout"
-                                        target:self
-                                           set:@selector(setValue:specifier:)
-                                           get:@selector(readValue:)
-                                        detail:Nil
-                                          cell:PSSegmentCell
-                                          edit:Nil];
-    [specifier setProperty:@"idiomMode" forKey:@"carsurfKey"];
-    [specifier setProperty:scope forKey:@"carsurfScope"];
-    [specifier setProperty:@[ @"Auto", @"iPhone", @"iPad" ] forKey:@"carsurfItems"];
-    [specifier setProperty:CSLayoutSegmentCell.class forKey:@"cellClass"];
-    [specifier setProperty:@(84.0) forKey:@"height"];
-    return specifier;
+- (BOOL)isEffectivelyOn {
+    return [[CSPrefsStore.sharedStore globalValueForKey:@"enabled"] boolValue] &&
+           ![NSFileManager.defaultManager fileExistsAtPath:CSKillSwitchPath];
 }
 
-#pragma mark - Value plumbing
-
-- (id)readValue:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"carsurfKey"];
-    NSString *scope = [specifier propertyForKey:@"carsurfScope"];
-    CSPrefsStore *store = CSPrefsStore.sharedStore;
-
-    id value = [scope isEqualToString:@"defaults"] ? [store defaultValueForKey:key]
-                                                   : [store globalValueForKey:key];
-    if (value) return value;
-
-    // Mirror CSConfig's own defaults so the UI never shows a value the tweak
-    // would not actually use.
-    if ([key isEqualToString:@"scale"]) return @(1.0);
-    if ([key isEqualToString:@"layoutMode"]) return @(CSLayoutModeHorizontal);
-    if ([key isEqualToString:@"idiomMode"]) return @(CSIdiomModePhone);
-    return @NO;
+- (void)updateStatus {
+    [_hero setOn:[self isEffectivelyOn] appCount:CSPrefsStore.sharedStore.enabledAppCount];
 }
 
-- (void)setValue:(id)value specifier:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"carsurfKey"];
-    NSString *scope = [specifier propertyForKey:@"carsurfScope"];
-    CSPrefsStore *store = CSPrefsStore.sharedStore;
+#pragma mark - Values
 
-    if ([scope isEqualToString:@"defaults"]) {
-        [store setDefaultValue:value forKey:key];
-    } else {
-        [store setGlobalValue:value forKey:key];
-    }
+- (id)readEnabled:(PSSpecifier *)specifier {
+    return @([self isEffectivelyOn]);
 }
 
-- (id)enabledAppSummary:(PSSpecifier *)specifier {
-    NSUInteger count = CSPrefsStore.sharedStore.enabledAppCount;
-    if (count == 0) return @"None";
-    return count == 1 ? @"1 app" : [NSString stringWithFormat:@"%lu apps", (unsigned long)count];
+- (void)setEnabled:(id)value specifier:(PSSpecifier *)specifier {
+    BOOL on = [value boolValue];
+    // Turning CarHub on also clears a kill switch left by crash-loop protection
+    // (or touched by hand), which would otherwise keep it off regardless.
+    if (on) [NSFileManager.defaultManager removeItemAtPath:CSKillSwitchPath error:nil];
+    [CSPrefsStore.sharedStore setGlobalValue:@(on) forKey:@"enabled"];
+    [self updateStatus];
+    // SpringBoard only installs CarHub's hooks at launch, so this needs a respring.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CSPromptRespring(self, on ? @"CarHub Is On" : @"CarHub Is Off", @"Respring now to apply this change.");
+    });
 }
 
-#pragma mark - Respring
+- (id)readDelaySummary:(PSSpecifier *)specifier {
+    return CSDelayText([[CSPrefsStore.sharedStore defaultValueForKey:@"videoDelay"] doubleValue]);
+}
 
-- (void)respring {
-    // Settings cannot spawn processes, so ask the system to restart the render
-    // server the same way the Reset Settings flow does.
-    Class actionClass = NSClassFromString(@"SBSRelaunchAction");
-    Class serviceClass = NSClassFromString(@"FBSSystemService");
-    if (!actionClass || !serviceClass) {
-        NSLog(@"[CarSurf] respring unavailable; relaunch SpringBoard manually");
-        return;
-    }
-
-    // options 4 = restart the render server, i.e. an ordinary respring.
-    id action = ((id (*)(Class, SEL, NSString *, NSUInteger, NSURL *))objc_msgSend)(
-        actionClass, @selector(actionWithReason:options:targetURL:), @"CarSurf", 4, nil);
-    if (!action) return;
-
-    id service = ((id (*)(Class, SEL))objc_msgSend)(serviceClass, @selector(sharedService));
-    ((void (*)(id, SEL, NSSet *, id))objc_msgSend)(
-        service, @selector(sendActions:withResult:), [NSSet setWithObject:action], nil);
+- (void)openSourceCode {
+    NSURL *url = [NSURL URLWithString:@"https://github.com/DrAhmedHesham/CarHub"];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
 @end

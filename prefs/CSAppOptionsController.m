@@ -1,16 +1,16 @@
 #import "CSAppOptionsController.h"
-#import "CSAppFilter.h"
 #import "CSPrefsStore.h"
 #import "CSConfig.h"
-#import "CSLayoutSegmentCell.h"
-#import "CSScaleSliderCell.h"
-#import <notify.h>
-#import <objc/message.h>
-#import <objc/runtime.h>
+#import "CSCarPreview.h"
+#import "CSSettingsCells.h"
+#import "CSPrefsUI.h"
 
+// One app's page: its icon and status, the live car preview with Orientation,
+// Interface and Scale, a Video section (Fill Screen and the app's own Video
+// Delay), Presets and Reset, and Remove from CarPlay. Every change applies to
+// the car right away.
 @implementation CSAppOptionsController {
-    NSArray<PSSpecifier *> *_carsurfSpecifiers;
-    BOOL _carsurfReentering;
+    CSHeaderView *_header;
 }
 
 - (NSString *)bundleIdentifier {
@@ -20,165 +20,129 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = self.specifier.name ?: @"App Display";
+    self.title = self.specifier.name ?: @"App";
+    _header = [[CSHeaderView alloc] initWithIcon:CSAppIconImage(self.bundleIdentifier, 64.0)
+                                        iconSide:64.0
+                                           title:self.specifier.name ?: @"App"
+                                        subtitle:nil];
+    self.table.tableHeaderView = _header;
 }
 
-- (BOOL)carsurfIsEnabled {
-    return [CSPrefsStore.sharedStore isAppEnabled:self.bundleIdentifier];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    BOOL on = [CSPrefsStore.sharedStore isAppEnabled:self.bundleIdentifier];
+    _header.subtitleLabel.text = on ? @"● On your car" : @"Not on your car";
+    _header.subtitleLabel.textColor = on ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
 }
 
-/// YES for an app that already ships its own CarPlay support. Its binary is
-/// never touched — carsurf-helperd records it native-bridged and CarSurf bridges
-/// its phone screen — so this screen must not offer to patch it.
-- (id)readEnabled:(PSSpecifier *)specifier {
-    return @(self.carsurfIsEnabled);
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CSSizeTableHeader(self.table);
 }
 
-- (void)setEnabled:(id)value specifier:(PSSpecifier *)specifier {
-    [CSPrefsStore.sharedStore setApp:self.bundleIdentifier enabled:[value boolValue]];
+- (NSArray<PSSpecifier *> *)buildSpecifiers {
+    NSMutableArray<PSSpecifier *> *result = [NSMutableArray new];
+
+    PSSpecifier *display = [PSSpecifier groupSpecifierWithName:@"Car Display"];
+    [display setProperty:@"Wide fills the car screen. Tall is a phone-shaped column for apps that "
+                         @"only work upright. Scale below 1.0 fits more on screen; above 1.0 makes "
+                         @"controls bigger."
+                  forKey:@"footerText"];
+    [result addObject:display];
+    PSSpecifier *preview = [PSSpecifier preferenceSpecifierNamed:@"Car Display"
+                                                         target:self
+                                                            set:NULL
+                                                            get:NULL
+                                                         detail:Nil
+                                                           cell:PSSegmentCell
+                                                           edit:Nil];
+    [preview setProperty:CSCarPreviewCell.class forKey:@"cellClass"];
+    [preview setProperty:@(CSCarPreviewCellHeight) forKey:@"height"];
+    [preview setProperty:self.bundleIdentifier forKey:CSPreviewScopeKey];
+    [result addObject:preview];
+
+    PSSpecifier *video = [PSSpecifier groupSpecifierWithName:@"Video"];
+    [video setProperty:@"Fill Screen zooms video to cover the whole car display, trimming the top "
+                       @"and bottom instead of showing black bars."
+                forKey:@"footerText"];
+    [result addObject:video];
+    PSSpecifier *fill = [PSSpecifier preferenceSpecifierNamed:@"Fill Screen with Video"
+                                                      target:self
+                                                         set:@selector(setVideoFill:specifier:)
+                                                         get:@selector(readVideoFill:)
+                                                      detail:Nil
+                                                        cell:PSSwitchCell
+                                                        edit:Nil];
+    [fill setProperty:CSSettingsIcon(@"arrow.up.left.and.arrow.down.right", UIColor.systemIndigoColor)
+               forKey:@"iconImage"];
+    [result addObject:fill];
+    PSSpecifier *delay = [PSSpecifier preferenceSpecifierNamed:@"Video Delay"
+                                                        target:self
+                                                           set:NULL
+                                                           get:NULL
+                                                        detail:Nil
+                                                          cell:PSSegmentCell
+                                                          edit:Nil];
+    [delay setProperty:CSDelayCell.class forKey:@"cellClass"];
+    [delay setProperty:self.bundleIdentifier forKey:@"carhubScope"];
+    [delay setProperty:@(126.0) forKey:@"height"];
+    [result addObject:delay];
+
+    [result addObject:[PSSpecifier groupSpecifierWithName:nil]];
+    [result addObject:[self buttonNamed:@"Presets" action:@selector(showPresets)
+                                   icon:CSSettingsIcon(@"wand.and.stars", UIColor.systemPinkColor)
+                            destructive:NO]];
+    [result addObject:[self buttonNamed:@"Reset All Display Settings" action:@selector(confirmReset)
+                                   icon:CSSettingsIcon(@"arrow.uturn.backward", UIColor.systemGrayColor)
+                            destructive:NO]];
+
+    PSSpecifier *removeGroup = [PSSpecifier groupSpecifierWithName:nil];
+    [removeGroup setProperty:@"The app itself is never modified." forKey:@"footerText"];
+    [result addObject:removeGroup];
+    [result addObject:[self buttonNamed:@"Remove from CarPlay" action:@selector(removeFromCarPlay)
+                                   icon:CSSettingsIcon(@"minus.circle.fill", UIColor.systemRedColor)
+                            destructive:YES]];
+    return result;
 }
 
-- (NSArray<PSSpecifier *> *)specifiers {
-    if (_carsurfReentering) return _carsurfSpecifiers ?: @[];
+#pragma mark - Values
 
-    _carsurfReentering = YES;
-    NSArray<PSSpecifier *> *stored = [super specifiers];
-    _carsurfReentering = NO;
-    if (stored.count > 0) return stored;
-
-    if (!_carsurfSpecifiers) {
-        NSMutableArray<PSSpecifier *> *result = [NSMutableArray new];
-
-        // The one thing this whole screen exists to do: everything below is
-        // detail for an app that's already on.
-        PSSpecifier *enableGroup = [PSSpecifier groupSpecifierWithName:nil];
-        // On-disk patching is retired: CarPlay admission is done entirely at
-        // runtime on every supported release, so the app's bytes are never
-        // modified and there is no per-app patch status to show.
-        [enableGroup setProperty:@"Puts this app on the CarPlay dashboard. "
-                                 @"Nothing on disk is modified — the app keeps "
-                                 @"its original signature."
-                          forKey:@"footerText"];
-        [result addObject:enableGroup];
-
-        PSSpecifier *enable =
-            [PSSpecifier preferenceSpecifierNamed:@"Enable for CarPlay"
-                                            target:self
-                                               set:@selector(setEnabled:specifier:)
-                                               get:@selector(readEnabled:)
-                                            detail:Nil
-                                              cell:PSSwitchCell
-                                              edit:Nil];
-        [result addObject:enable];
-
-        // The old "CarPlay Qualification" section (status line, "Patch Now"
-        // button, per-app patch log) is gone: on-disk patching is retired and
-        // every app is admitted to CarPlay at runtime, so there is no background
-        // re-sign to trigger or report on. carsurf-helperd no longer services a
-        // patch request at all.
-
-        PSSpecifier *group = [PSSpecifier groupSpecifierWithName:@"CarPlay Display"];
-        [group setProperty:@"Orientation picks the shape of the viewport on the "
-                           @"head unit; Layout is the interface the app builds "
-                           @"for it. Scale below 1.0 fits more of the app on "
-                           @"screen, above 1.0 makes controls easier to hit."
-                   forKey:@"footerText"];
-        [result addObject:group];
-
-        PSSpecifier *layout =
-            [PSSpecifier preferenceSpecifierNamed:@"Orientation"
-                                            target:self
-                                               set:@selector(setAppValue:specifier:)
-                                               get:@selector(readAppValue:)
-                                            detail:Nil
-                                              cell:PSSegmentCell
-                                              edit:Nil];
-        [layout setProperty:@"layoutMode" forKey:@"carsurfKey"];
-        [layout setProperty:CSLayoutSegmentCell.class forKey:@"cellClass"];
-        [layout setProperty:@(84.0) forKey:@"height"];
-        [result addObject:layout];
-
-        PSSpecifier *idiom =
-            [PSSpecifier preferenceSpecifierNamed:@"Layout"
-                                            target:self
-                                               set:@selector(setAppValue:specifier:)
-                                               get:@selector(readAppValue:)
-                                            detail:Nil
-                                              cell:PSSegmentCell
-                                              edit:Nil];
-        [idiom setProperty:@"idiomMode" forKey:@"carsurfKey"];
-        [idiom setProperty:@[ @"Auto", @"iPhone", @"iPad" ] forKey:@"carsurfItems"];
-        [idiom setProperty:CSLayoutSegmentCell.class forKey:@"cellClass"];
-        [idiom setProperty:@(84.0) forKey:@"height"];
-        [result addObject:idiom];
-
-        PSSpecifier *scale =
-            [PSSpecifier preferenceSpecifierNamed:@"Scale"
-                                            target:self
-                                               set:@selector(setAppValue:specifier:)
-                                               get:@selector(readAppValue:)
-                                            detail:Nil
-                                              cell:PSSliderCell
-                                              edit:Nil];
-        [scale setProperty:@"scale" forKey:@"carsurfKey"];
-        [scale setProperty:@(kCSMinScale) forKey:@"min"];
-        [scale setProperty:@(kCSMaxScale) forKey:@"max"];
-        [scale setProperty:@(1.0) forKey:@"default"];
-        [scale setProperty:CSScaleSliderCell.class forKey:@"cellClass"];
-        [scale setProperty:@(84.0) forKey:@"height"];
-        [result addObject:scale];
-
-        PSSpecifier *applyGroup =
-            [PSSpecifier groupSpecifierWithName:@"Apply Changes"];
-        [applyGroup setProperty:@"Close the app after changing layout or scale. "
-                                @"The next phone or CarPlay launch uses the new values."
-                        forKey:@"footerText"];
-        [result addObject:applyGroup];
-
-        PSSpecifier *close =
-            [PSSpecifier preferenceSpecifierNamed:@"Close App to Apply Changes"
-                                            target:self
-                                               set:NULL
-                                               get:NULL
-                                            detail:Nil
-                                              cell:PSButtonCell
-                                              edit:Nil];
-        close.buttonAction = @selector(closeApp);
-        [close setProperty:@YES forKey:@"isDestructive"];
-        [result addObject:close];
-        _carsurfSpecifiers = result;
-    }
-
-    _carsurfReentering = YES;
-    [self setSpecifiers:_carsurfSpecifiers];
-    _carsurfReentering = NO;
-    return _carsurfSpecifiers;
+- (id)readVideoFill:(PSSpecifier *)specifier {
+    return @([[CSPrefsStore.sharedStore value:@"videoFill" forApp:self.bundleIdentifier] boolValue]);
 }
 
-- (id)readAppValue:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"carsurfKey"];
-    CSPrefsStore *store = CSPrefsStore.sharedStore;
-    id value = [store value:key forApp:self.bundleIdentifier];
-    if (!value) value = [store defaultValueForKey:key];
-    if (value) return value;
-    if ([key isEqualToString:@"scale"]) return @(1.0);
-    if ([key isEqualToString:@"layoutMode"]) return @(CSLayoutModeHorizontal);
-    if ([key isEqualToString:@"idiomMode"]) return @(CSIdiomModePhone);
-    return @NO;
+- (void)setVideoFill:(id)value specifier:(PSSpecifier *)specifier {
+    [CSPrefsStore.sharedStore setValue:[value boolValue] ? @YES : nil key:@"videoFill"
+                                forApp:self.bundleIdentifier];
 }
 
-- (void)setAppValue:(id)value specifier:(PSSpecifier *)specifier {
-    NSString *key = [specifier propertyForKey:@"carsurfKey"];
-    [CSPrefsStore.sharedStore setValue:value key:key
-                                  forApp:self.bundleIdentifier];
+#pragma mark - Actions
+
+- (void)showPresets {
+    CSPresentDisplayPresets(self, self.bundleIdentifier, nil, ^{ [self.table reloadData]; });
 }
 
-- (void)closeApp {
-    NSString *bundleID = self.bundleIdentifier;
-    if (bundleID.length == 0) return;
-    NSString *notification =
-        [@"com.pavunato.carsurf/close/" stringByAppendingString:bundleID];
-    notify_post(notification.UTF8String);
+- (void)confirmReset {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:nil
+                         message:@"Orientation, interface, scale, Fill Screen and Video Delay go back to the defaults."
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Reset All Display Settings"
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction *action) {
+        [CSPrefsStore.sharedStore resetDisplayOverridesForApp:self.bundleIdentifier];
+        [self.table reloadData];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)removeFromCarPlay {
+    [CSPrefsStore.sharedStore setApp:self.bundleIdentifier enabled:NO];
+    [self.navigationController popViewControllerAnimated:YES];
 }
 
 @end

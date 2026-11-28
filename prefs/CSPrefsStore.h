@@ -22,9 +22,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (nullable id)value:(NSString *)key forApp:(NSString *)bundleIdentifier;
 - (void)setValue:(nullable id)value key:(NSString *)key forApp:(NSString *)bundleIdentifier;
+/// Removes this app's display overrides (orientation, interface, scale) in one write.
+- (void)resetDisplayOverridesForApp:(NSString *)bundleIdentifier;
+/// Sets several display values in one write. `scope` is @"defaults" or a
+/// bundle identifier.
+- (void)setDisplayValues:(NSDictionary<NSString *, id> *)values scope:(NSString *)scope;
 
 /// Bundle identifiers currently switched on.
 @property (nonatomic, readonly) NSUInteger enabledAppCount;
+/// Enabled bundle identifiers, sorted.
+@property (nonatomic, readonly) NSArray<NSString *> *enabledBundleIdentifiers;
 
 @end
 

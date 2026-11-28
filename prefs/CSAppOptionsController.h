@@ -1,5 +1,5 @@
-#import "CSPreferencesShim.h"
+#import "CSListController.h"
 
-/// Per-app display overrides for one enabled bridged application.
-@interface CSAppOptionsController : PSListController
+/// One app's CarHub page: car display, video, presets, remove.
+@interface CSAppOptionsController : CSListController
 @end

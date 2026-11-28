@@ -33,6 +33,7 @@ typedef enum {
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) id identifier;
 @property (nonatomic, assign) SEL buttonAction;
+- (id)target;
 - (void)setProperty:(id)value forKey:(NSString *)key;
 - (id)propertyForKey:(NSString *)key;
 - (id)performGetter;
@@ -44,15 +45,19 @@ typedef enum {
               reuseIdentifier:(NSString *)reuseIdentifier
                      specifier:(PSSpecifier *)specifier;
 - (void)refreshCellContentsWithSpecifier:(PSSpecifier *)specifier;
+- (void)setCellEnabled:(BOOL)enabled;
 @property (nonatomic, strong) PSSpecifier *specifier;
 @property (nonatomic, readonly) UILabel *titleLabel;
 @end
 
 @interface PSViewController : UIViewController
 @property (nonatomic, strong) PSSpecifier *specifier;
+- (void)setRootController:(id)controller;
+- (id)rootController;
+- (void)setParentController:(id)controller;
 @end
 
-@interface PSListController : PSViewController
+@interface PSListController : PSViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, readonly) UITableView *table;
 - (NSArray<PSSpecifier *> *)specifiers;
 - (void)setSpecifiers:(NSArray<PSSpecifier *> *)specifiers;

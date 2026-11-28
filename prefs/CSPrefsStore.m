@@ -9,6 +9,7 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 
 @implementation CSPrefsStore {
     NSMutableDictionary *_root;
+    struct timespec _loadedModified; // file mtime _root was read at
 }
 
 + (CSPrefsStore *)sharedStore {
@@ -20,10 +21,31 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 
 - (instancetype)init {
     if ((self = [super init])) {
-        NSDictionary *existing = [NSDictionary dictionaryWithContentsOfFile:CSPreferencesPath()];
-        _root = existing ? [existing mutableCopy] : [NSMutableDictionary new];
+        [self loadFromDisk];
     }
     return self;
+}
+
+static struct timespec CSPrefsModified(void) {
+    struct stat st;
+    if (stat(CSPreferencesPath().fileSystemRepresentation, &st) != 0) return (struct timespec){ 0, 0 };
+    return st.st_mtimespec;
+}
+
+- (void)loadFromDisk {
+    NSDictionary *existing = [NSDictionary dictionaryWithContentsOfFile:CSPreferencesPath()];
+    _root = existing ? [existing mutableCopy] : [NSMutableDictionary new];
+    _loadedModified = CSPrefsModified();
+}
+
+/// Other processes write this file too (SpringBoard prunes uninstalled apps,
+/// tools edit it). Re-read it whenever it changed since we loaded it, so a
+/// save from Settings never writes back an outdated copy over their changes.
+- (void)syncFromDisk {
+    struct timespec now = CSPrefsModified();
+    if (now.tv_sec != _loadedModified.tv_sec || now.tv_nsec != _loadedModified.tv_nsec) {
+        [self loadFromDisk];
+    }
 }
 
 #pragma mark - Persistence
@@ -35,16 +57,17 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
                                                             options:0
                                                               error:&error];
     if (!data) {
-        NSLog(@"[CarSurf] preference serialization failed: %@", error);
+        NSLog(@"[CarHub] preference serialization failed: %@", error);
         return;
     }
     if (![data writeToFile:CSPreferencesPath() options:NSDataWritingAtomic error:&error]) {
-        NSLog(@"[CarSurf] preference write failed: %@", error);
+        NSLog(@"[CarHub] preference write failed: %@", error);
         return;
     }
     // SpringBoard's relay copy is what sandboxed apps read, so it needs to be
     // readable by them; the source plist stays owner-only.
     chmod(CSPreferencesPath().fileSystemRepresentation, 0644);
+    _loadedModified = CSPrefsModified();
 
     notify_post(CSConfigChangeNotification().UTF8String);
 }
@@ -64,9 +87,13 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 
 #pragma mark - Global
 
-- (id)globalValueForKey:(NSString *)key { return _root[key]; }
+- (id)globalValueForKey:(NSString *)key {
+    [self syncFromDisk];
+    return _root[key];
+}
 
 - (void)setGlobalValue:(id)value forKey:(NSString *)key {
+    [self syncFromDisk];
     if (value) {
         _root[key] = value;
     } else {
@@ -78,11 +105,13 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 #pragma mark - Defaults
 
 - (id)defaultValueForKey:(NSString *)key {
+    [self syncFromDisk];
     id defaults = _root[@"defaults"];
     return [defaults isKindOfClass:NSDictionary.class] ? defaults[key] : nil;
 }
 
 - (void)setDefaultValue:(id)value forKey:(NSString *)key {
+    [self syncFromDisk];
     NSMutableDictionary *defaults = [self mutableSectionForKey:@"defaults"];
     if (value) {
         defaults[key] = value;
@@ -95,6 +124,7 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 #pragma mark - Per app
 
 - (NSDictionary *)entryForApp:(NSString *)bundleIdentifier {
+    [self syncFromDisk];
     id apps = _root[@"apps"];
     if (![apps isKindOfClass:NSDictionary.class]) return nil;
     id entry = apps[bundleIdentifier];
@@ -106,7 +136,13 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
 }
 
 - (void)setValue:(id)value key:(NSString *)key forApp:(NSString *)bundleIdentifier {
-    if (bundleIdentifier.length == 0) return;
+    [self syncFromDisk];
+    if ([self applyValue:value key:key forApp:bundleIdentifier]) [self flush];
+}
+
+/// Updates the in-memory entry only; returns NO when there is nothing to save.
+- (BOOL)applyValue:(id)value key:(NSString *)key forApp:(NSString *)bundleIdentifier {
+    if (bundleIdentifier.length == 0) return NO;
 
     NSMutableDictionary *apps = [self mutableSectionForKey:@"apps"];
     NSDictionary *existing = [apps[bundleIdentifier] isKindOfClass:NSDictionary.class]
@@ -127,12 +163,39 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
     } else {
         apps[bundleIdentifier] = entry;
     }
+    return YES;
+}
 
+- (void)setDisplayValues:(NSDictionary<NSString *, id> *)values scope:(NSString *)scope {
+    [self syncFromDisk];
+    if (values.count == 0 || scope.length == 0) return;
+    if ([scope isEqualToString:@"defaults"]) {
+        NSMutableDictionary *defaults = [self mutableSectionForKey:@"defaults"];
+        [defaults addEntriesFromDictionary:values];
+    } else {
+        [values enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
+            [self applyValue:value key:key forApp:scope];
+        }];
+    }
     [self flush];
 }
 
+- (void)resetDisplayOverridesForApp:(NSString *)bundleIdentifier {
+    [self syncFromDisk];
+    BOOL changed = NO;
+    for (NSString *key in @[ @"layoutMode", @"idiomMode", @"scale", @"videoFill", @"videoDelay" ]) {
+        if ([self entryForApp:bundleIdentifier][key]) {
+            changed = [self applyValue:nil key:key forApp:bundleIdentifier] || changed;
+        }
+    }
+    if (changed) [self flush];
+}
+
 - (void)setApp:(NSString *)bundleIdentifier enabled:(BOOL)enabled {
-    [self setValue:enabled ? @YES : nil key:@"enabled" forApp:bundleIdentifier];
+    [self syncFromDisk];
+    if (bundleIdentifier.length == 0) return;
+    // One write and one change notification for both edits below.
+    [self applyValue:enabled ? @YES : nil key:@"enabled" forApp:bundleIdentifier];
 
     // Keep a small persistent tombstone for deliberately disabled Carsurf
     // entries. The CarPlayTemplateUIHost process can restart without a live
@@ -163,7 +226,23 @@ static NSString *const kDashboardDisabledKey = @"dashboardDisabled";
     return [self entryForApp:bundleIdentifier][key];
 }
 
+- (NSArray<NSString *> *)enabledBundleIdentifiers {
+    [self syncFromDisk];
+    id apps = _root[@"apps"];
+    if (![apps isKindOfClass:NSDictionary.class]) return @[];
+    NSMutableArray<NSString *> *ids = [NSMutableArray new];
+    [apps enumerateKeysAndObjectsUsingBlock:^(id key, id entry, BOOL *stop) {
+        if ([key isKindOfClass:NSString.class] && [entry isKindOfClass:NSDictionary.class] &&
+            [entry[@"enabled"] boolValue]) {
+            [ids addObject:key];
+        }
+    }];
+    [ids sortUsingSelector:@selector(compare:)];
+    return ids;
+}
+
 - (NSUInteger)enabledAppCount {
+    [self syncFromDisk];
     id apps = _root[@"apps"];
     if (![apps isKindOfClass:NSDictionary.class]) return 0;
 

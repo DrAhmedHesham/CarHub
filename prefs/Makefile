@@ -3,11 +3,14 @@ include $(THEOS)/makefiles/common.mk
 BUNDLE_NAME = CSPrefs
 
 CSPrefs_FILES  = CSRootListController.m
-CSPrefs_FILES += CSAppListController.m
+CSPrefs_FILES += CSAppGridController.m
+CSPrefs_FILES += CSListController.m
+CSPrefs_FILES += CSSettingsCells.m
+CSPrefs_FILES += CSSubpages.m
 CSPrefs_FILES += CSAppOptionsController.m
-CSPrefs_FILES += CSLayoutSegmentCell.m
-CSPrefs_FILES += CSScaleSliderCell.m
+CSPrefs_FILES += CSCarPreview.m
 CSPrefs_FILES += CSPrefsStore.m
+CSPrefs_FILES += CSPrefsUI.m
 CSPrefs_FILES += ../shared/CSLog.m
 CSPrefs_FILES += ../shared/CSConfigLocation.m
 CSPrefs_FILES += ../shared/CSAppFilter.m
@@ -22,4 +25,4 @@ include $(THEOS_MAKE_PATH)/bundle.mk
 
 internal-stage::
 	$(ECHO_NOTHING)mkdir -p "$(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences"$(ECHO_END)
-	$(ECHO_NOTHING)cp entry.plist "$(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences/CarSurf.plist"$(ECHO_END)
+	$(ECHO_NOTHING)cp entry.plist "$(THEOS_STAGING_DIR)/Library/PreferenceLoader/Preferences/CarHub.plist"$(ECHO_END)

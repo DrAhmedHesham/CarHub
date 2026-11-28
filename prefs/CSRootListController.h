@@ -1,4 +1,4 @@
-#import "CSPreferencesShim.h"
+#import "CSListController.h"
 
-@interface CSRootListController : PSListController
+@interface CSRootListController : CSListController
 @end
