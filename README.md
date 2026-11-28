@@ -130,6 +130,19 @@ ssh root@<device> 'touch /var/mobile/Library/Preferences/.carsurf-disable'
 Switching CarHub back on in Settings removes that file.
 </details>
 
+## Known issues
+
+- **Scale below 1x and video.** Shrinking an app below 1x makes its window larger than the car screen, and some video players (IPTV Smarters, for one) stop drawing frames. Auto always uses 1x; keep video apps at 1x or above.
+- **Apps with their own video engine.** Fill Screen works on Apple's video layers (YouTube and most players). Apps that draw video themselves, like IPTV Smarters, ignore it; use the app's own aspect ratio button instead.
+- **iPad interface.** Not every iPhone app copes with the iPad layout. Some lay out oddly and some quit at launch. If an app quits right after launch twice in a row with iPad, CarHub falls back to iPhone for it; switch Interface to iPhone and back to try again. Interface changes apply the next time the app opens.
+- **One screen at a time.** Apps that only support one window (most of them, including YouTube) show either on the car or on the iPhone. Opening one on the iPhone hands it over, and it returns to the car when you leave it.
+- **Slow first launch.** Opening a large app from the car on a cold start can show its icon for a few seconds while it builds its first screen.
+- **Adding apps on iOS 16 and 17.** Where CarPlay cannot refresh its home screen in place, CarHub restarts the CarPlay home screen once, so it blinks briefly when you add or remove an app.
+- **Drag gestures belong to the app.** Swiping an app's screen sideways on the car can open its own side menu (IPTV Smarters does this). That is the app's gesture, not CarHub.
+- **Heat.** Video on CarPlay keeps the phone encoding a video stream for the car, which warms it on any setup. CarHub adds very little on top of that.
+- **Other SpringBoard tweaks.** Some tweaks that hook SpringBoard or CarPlay (PanoramicView, for example) have caused watchdog hangs alongside CarHub. If CarPlay freezes or CarHub turns itself off, try without them.
+- **Rootless only.** Rootful and roothide jailbreaks are not supported.
+
 > [!WARNING]
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
