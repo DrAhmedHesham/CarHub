@@ -5,6 +5,7 @@
 #import "CSPrivate.h"
 #import "CSRuntime.h"
 #import <objc/message.h>
+#import <stdatomic.h>
 
 // Apps with no UIApplicationSceneManifest run in UIKit's single-window
 // compatibility mode: their delegate owns exactly one UIWindow and there is no
@@ -34,6 +35,141 @@ static BOOL gDelegateWindowReassigned;
 static BOOL gCompatibilityHooksInstalled;
 static NSUInteger gGeometryReconcileGeneration;
 static NSUInteger gSourceRootAliasCount;
+
+#pragma mark - Hand-off between phone and car
+
+// A transplanted app has one UI and two displays. Instead of leaving the phone
+// blank while the car shows the app, the UI follows the display being used:
+//
+//   - opening the app on the iPhone moves it to the phone, and the car shows a
+//     card with "Show on Car";
+//   - leaving it on the iPhone (Home Screen, lock) sends it back to the car;
+//   - "Show on Car" on that card, or reopening the app from the car's icon,
+//     moves it to the car, and the phone shows a card with "Show Here".
+static __weak UIWindowScene *gPhoneScene;
+static UIWindow *gHandoffWindow;     // the card on the car while the UI is on the phone
+static atomic_bool gContentOnPhone;
+
+BOOL CSCarContentIsOnPhone(void) { return atomic_load(&gContentOnPhone); }
+
+@interface UIImage (CSHandoffIcon)
++ (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)bundleIdentifier
+                                               format:(int)format
+                                                scale:(CGFloat)scale;
+@end
+
+static NSString *CSAppDisplayName(void) {
+    NSDictionary *info = NSBundle.mainBundle.localizedInfoDictionary ?: NSBundle.mainBundle.infoDictionary;
+    return info[@"CFBundleDisplayName"] ?: NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"]
+        ?: info[@"CFBundleName"] ?: @"This app";
+}
+
+/// A centered card: the app's icon, a title, a line of text and one button.
+@interface CSHandoffViewController : UIViewController
+- (instancetype)initWithTitle:(NSString *)title message:(NSString *)message
+                  buttonTitle:(NSString *)buttonTitle action:(void (^)(void))action;
+@end
+
+@implementation CSHandoffViewController {
+    NSString *_titleText;
+    NSString *_message;
+    NSString *_buttonTitle;
+    void (^_action)(void);
+}
+
+- (instancetype)initWithTitle:(NSString *)title message:(NSString *)message
+                  buttonTitle:(NSString *)buttonTitle action:(void (^)(void))action {
+    if ((self = [super initWithNibName:nil bundle:nil])) {
+        _titleText = [title copy];
+        _message = [message copy];
+        _buttonTitle = [buttonTitle copy];
+        _action = [action copy];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+
+    UIImageView *icon = [[UIImageView alloc] init];
+    if ([UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]) {
+        icon.image = [UIImage _applicationIconImageForBundleIdentifier:NSBundle.mainBundle.bundleIdentifier
+                                                                format:2
+                                                                 scale:UIScreen.mainScreen.scale];
+    }
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.layer.cornerRadius = 13;
+    icon.layer.cornerCurve = kCACornerCurveContinuous;
+    icon.clipsToBounds = YES;
+    [icon.widthAnchor constraintEqualToConstant:56].active = YES;
+    [icon.heightAnchor constraintEqualToConstant:56].active = YES;
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = _titleText;
+    title.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
+    title.textColor = UIColor.labelColor;
+    title.textAlignment = NSTextAlignmentCenter;
+    title.adjustsFontSizeToFitWidth = YES;
+    title.minimumScaleFactor = 0.7;
+
+    UILabel *message = [[UILabel alloc] init];
+    message.text = _message;
+    message.font = [UIFont systemFontOfSize:15];
+    message.textColor = UIColor.secondaryLabelColor;
+    message.textAlignment = NSTextAlignmentCenter;
+    message.numberOfLines = 2;
+    message.adjustsFontSizeToFitWidth = YES;
+    message.minimumScaleFactor = 0.7;
+
+    UIButtonConfiguration *config = UIButtonConfiguration.filledButtonConfiguration;
+    config.title = _buttonTitle;
+    config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    config.contentInsets = NSDirectionalEdgeInsetsMake(10, 24, 10, 24);
+    UIButton *button = [UIButton buttonWithConfiguration:config primaryAction:nil];
+    [button addTarget:self action:@selector(buttonTapped) forControlEvents:UIControlEventPrimaryActionTriggered];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[ icon, title, message, button ]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 8;
+    [stack setCustomSpacing:12 afterView:icon];
+    [stack setCustomSpacing:16 afterView:message];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
+        [stack.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+        [stack.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-16],
+        [title.widthAnchor constraintLessThanOrEqualToAnchor:stack.widthAnchor],
+        [message.widthAnchor constraintLessThanOrEqualToAnchor:stack.widthAnchor],
+    ]];
+}
+
+- (void)buttonTapped {
+    if (_action) _action();
+}
+
+// This card stands in for the app's own root view controller in the window the
+// app created. Apps reach for their root controller through that window and
+// send it their own messages; without this, any such call crashed the app with
+// an unrecognized selector. Pass those calls to the real controller instead.
+- (id)forwardingTargetForSelector:(SEL)selector {
+    UIViewController *root = gTransplantedRoot;
+    if (root && root != (id)self && [root respondsToSelector:selector]) return root;
+    return [super forwardingTargetForSelector:selector];
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    if ([super respondsToSelector:selector]) return YES;
+    UIViewController *root = gTransplantedRoot;
+    return root && root != (id)self && [root respondsToSelector:selector];
+}
+
+@end
 static UIViewController *(*gOriginalWindowRootViewController)(UIWindow *, SEL);
 static void (*gOriginalViewDidAppear)(UIViewController *, SEL, BOOL);
 static void (*gOriginalViewDidDisappear)(UIViewController *, SEL, BOOL);
@@ -293,6 +429,8 @@ static void CSLogTransplantedStateAfterTransition(void) {
 }
 
 static void CSScheduleTransplantedLayoutReconciliation(UIViewController *controller) {
+    // Diagnostics only; nothing to schedule unless it will be logged.
+    if (!CSVerboseEnabled()) return;
     if (!gCarWindow || controller.viewIfLoaded.window != gCarWindow) return;
 
     NSUInteger generation = ++gGeometryReconcileGeneration;
@@ -443,6 +581,21 @@ static UIEdgeInsets CSConfigureTransplantWindow(UIWindow *window,
     return sceneSafeArea;
 }
 
+BOOL CSReapplyMirrorGeometry(CSAppOptions *options) {
+    UIWindowScene *scene = gCarScene;
+    if (!gCarWindow || !scene || !options) return NO;
+    gCarOptions = options;
+    // On the phone for now: the new geometry applies when it returns to the car.
+    if (atomic_load(&gContentOnPhone)) return YES;
+    BOOL portrait = NO;
+    CSConfigureTransplantWindow(gCarWindow, scene, options, gSourceSize, NO, &portrait);
+    // Tell the app its canvas changed so it lays its UI out again.
+    CSDeliverSizeTransition();
+    CSLog("transplanted window re-laid out (layout=%ld, scale=%.2f, portrait=%d)",
+          (long)options.layoutMode, options.scale, portrait);
+    return YES;
+}
+
 BOOL CSAppIsSingleWindowOnly(void) {
     static BOOL singleWindow;
     static dispatch_once_t once;
@@ -560,6 +713,164 @@ static UIWindow *CSTransplantSourceWindow(UIWindowScene *carScene,
 
 static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
                                   NSInteger attemptsLeft);
+static void CSHandToPhone(const char *reason);
+
+#pragma mark - Launch placeholder
+
+// While the app is still building its UI, the car would show black. Show the
+// app's icon centered instead, like a stock launch, and fade it out when the UI
+// arrives. Only after a few frames, so a fast launch never flashes it.
+static UIWindow *gLaunchWindow;
+
+static void CSShowLaunchPlaceholder(UIWindowScene *scene) {
+    if (gLaunchWindow || !scene) return;
+    UIViewController *controller = [UIViewController new];
+    controller.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIImageView *icon = [[UIImageView alloc] init];
+    if ([UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]) {
+        icon.image = [UIImage _applicationIconImageForBundleIdentifier:NSBundle.mainBundle.bundleIdentifier
+                                                                format:2
+                                                                 scale:UIScreen.mainScreen.scale];
+    }
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.layer.cornerRadius = 15;
+    icon.layer.cornerCurve = kCACornerCurveContinuous;
+    icon.clipsToBounds = YES;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    [controller.view addSubview:icon];
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.centerXAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.centerXAnchor],
+        [icon.centerYAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:64],
+        [icon.heightAnchor constraintEqualToConstant:64],
+    ]];
+    gLaunchWindow = [[UIWindow alloc] initWithWindowScene:scene];
+    gLaunchWindow.frame = scene.coordinateSpace.bounds;
+    gLaunchWindow.rootViewController = controller;
+    gLaunchWindow.hidden = NO;
+}
+
+static void CSHideLaunchPlaceholder(void) {
+    UIWindow *window = gLaunchWindow;
+    if (!window) return;
+    gLaunchWindow = nil;
+    [UIView animateWithDuration:0.2 animations:^{ window.alpha = 0; } completion:^(BOOL finished) {
+        window.hidden = YES;
+        window.rootViewController = nil;
+    }];
+}
+static void CSHandToCar(const char *reason);
+
+static void CSPointDelegateWindowAt(UIWindow *window) {
+    if (gDelegateWindowReassigned && gWindowOwningDelegate &&
+        [gWindowOwningDelegate respondsToSelector:@selector(setWindow:)]) {
+        ((void (*)(id, SEL, UIWindow *))objc_msgSend)(gWindowOwningDelegate, @selector(setWindow:), window);
+    }
+}
+
+/// While the UI is on the car, the phone shows this instead of a blank screen.
+static UIViewController *CSPhonePlaceholder(void) {
+    return [[CSHandoffViewController alloc]
+        initWithTitle:@"Showing on Car Display"
+              message:[NSString stringWithFormat:@"%@ is on your car's screen.", CSAppDisplayName()]
+          buttonTitle:@"Show Here"
+               action:^{ CSHandToPhone("Show Here tapped"); }];
+}
+
+static void CSHandToPhone(const char *reason) {
+    UIViewController *root = gTransplantedRoot;
+    UIWindow *source = gSourceWindow;
+    UIWindowScene *carScene = gCarScene;
+    if (!root || !source || !carScene || atomic_load(&gContentOnPhone)) return;
+
+    atomic_store(&gContentOnPhone, true);
+    gCarWindow.rootViewController = nil;
+    gCarWindow.hidden = YES;
+    source.rootViewController = root;
+    CSPointDelegateWindowAt(source);
+    [source makeKeyAndVisible];
+
+    gHandoffWindow = [[UIWindow alloc] initWithWindowScene:carScene];
+    gHandoffWindow.frame = carScene.coordinateSpace.bounds;
+    gHandoffWindow.rootViewController = [[CSHandoffViewController alloc]
+        initWithTitle:@"Open on iPhone"
+              message:[NSString stringWithFormat:@"%@ is open on your iPhone.", CSAppDisplayName()]
+          buttonTitle:@"Show on Car"
+               action:^{ CSHandToCar("Show on Car tapped"); }];
+    gHandoffWindow.hidden = NO;
+    CSVideoFillUpdate();
+    CSLog("handed %s to the phone (%s)", object_getClassName(root), reason);
+}
+
+static void CSHandToCar(const char *reason) {
+    UIViewController *root = gTransplantedRoot;
+    UIWindow *source = gSourceWindow;
+    UIWindowScene *carScene = gCarScene;
+    if (!root || !gCarWindow || !carScene || !atomic_load(&gContentOnPhone)) return;
+    if (carScene.activationState == UISceneActivationStateUnattached) return;
+
+    gHandoffWindow.hidden = YES;
+    gHandoffWindow.rootViewController = nil;
+    gHandoffWindow = nil;
+    source.rootViewController = CSPhonePlaceholder();
+    gCarWindow.rootViewController = root;
+    gCarWindow.hidden = NO;
+    [gCarWindow makeKeyAndVisible];
+    CSPointDelegateWindowAt(gCarWindow);
+    atomic_store(&gContentOnPhone, false);
+
+    BOOL portrait = NO;
+    CSConfigureTransplantWindow(gCarWindow, carScene, gCarOptions, gSourceSize, NO, &portrait);
+    CSVideoFillUpdate();
+    CSLog("handed %s to the car (%s)", object_getClassName(root), reason);
+}
+
+/// The app's own scene on the iPhone's screen (not a CarPlay scene).
+static BOOL CSIsPhoneScene(id object) {
+    if (![object isKindOfClass:UIWindowScene.class]) return NO;
+    UIWindowScene *scene = object;
+    return scene != gCarScene && !CSIsBridgedCarScene(scene) && scene.screen == UIScreen.mainScreen;
+}
+
+/// iOS discards an app's phone scene after it has been in the background for a
+/// while and creates a new one when the app is opened again. Follow it, so the
+/// UI and the phone card always land on the scene that is actually showing,
+/// and keep the car window on the car.
+static void CSAdoptPhoneScene(UIWindowScene *scene) {
+    gPhoneScene = scene;
+    if (gSourceWindow && gSourceWindow.windowScene != scene) {
+        gSourceWindow.windowScene = scene;
+        CSLog("followed the app to its new phone scene");
+    }
+    if (gCarWindow && gCarScene && gCarWindow.windowScene != gCarScene) {
+        gCarWindow.windowScene = gCarScene;
+    }
+}
+
+static void CSObserveHandoffTriggers(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserverForName:UISceneDidActivateNotification object:nil queue:nil
+                        usingBlock:^(NSNotification *note) {
+            if (!gTransplantedRoot) return;
+            UIWindowScene *scene = [note.object isKindOfClass:UIWindowScene.class] ? note.object : nil;
+            if (!scene) return;
+            if (scene == gCarScene) {
+                CSHandToCar("opened on the car");
+            } else if (CSIsPhoneScene(scene)) {
+                CSAdoptPhoneScene(scene);
+                CSHandToPhone("opened on the iPhone");
+            }
+        }];
+        [center addObserverForName:UISceneDidEnterBackgroundNotification object:nil queue:nil
+                        usingBlock:^(NSNotification *note) {
+            if (gTransplantedRoot && CSIsPhoneScene(note.object)) {
+                CSHandToCar("left on the iPhone");
+            }
+        }];
+    });
+}
 
 void CSStartMirroringIntoScene(UIWindowScene *scene, CSAppOptions *options) {
     if (gCarWindow) {
@@ -567,13 +878,16 @@ void CSStartMirroringIntoScene(UIWindowScene *scene, CSAppOptions *options) {
         return;
     }
     CSInstallTransplantCompatibilityHooks();
-    CSAttemptTransplant(scene, options, 10);
+    // About four seconds at one attempt per frame, as before, but the UI moves
+    // the moment the app has built it instead of up to 0.4 s later.
+    CSAttemptTransplant(scene, options, 240);
 }
 
 static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
                                   NSInteger attemptsLeft) {
     if (gCarWindow) return;
     if (scene.activationState == UISceneActivationStateUnattached) {
+        CSHideLaunchPlaceholder();
         CSLog("car scene went away before the transplant could run");
         return;
     }
@@ -585,19 +899,24 @@ static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
         // When CarPlay is what launched the app, its window may not exist yet.
         // Retry briefly rather than giving up on the first frame.
         if (attemptsLeft > 0) {
-            CSVLog("no window with a root view controller yet; retrying (%ld left)",
-                     (long)attemptsLeft);
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
+            if (attemptsLeft == 237) CSShowLaunchPlaceholder(scene); // ~50 ms in
+            if (attemptsLeft % 30 == 0) {
+                CSVLog("no window with a root view controller yet; retrying (%ld left)",
+                         (long)attemptsLeft);
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC / 60)),
                            dispatch_get_main_queue(), ^{
                 CSAttemptTransplant(scene, options, attemptsLeft - 1);
             });
             return;
         }
+        CSHideLaunchPlaceholder();
         CSLog("nothing to transplant — window inventory follows:");
         CSLogWindowInventory();
         return;
     }
 
+    CSHideLaunchPlaceholder();
     if (alreadyOnCarScene) {
         // UIKit already attached the app's only window to the car scene. Moving it
         // would be a no-op at best; just make sure it is actually on screen.
@@ -614,10 +933,15 @@ static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
     gCarScene = scene;
     gCarOptions = options;
     gSourceSize = source.bounds.size;
+    gPhoneScene = source.windowScene;
+    atomic_store(&gContentOnPhone, false);
+    CSObserveHandoffTriggers();
 
     // Detach before re-attaching: UIKit asserts if a view controller is set as the
-    // root of two windows at once.
+    // root of two windows at once. The phone gets a hand-off card instead of
+    // going blank.
     source.rootViewController = nil;
+    source.rootViewController = CSPhonePlaceholder();
 
     UIWindow *car = [[UIWindow alloc] initWithWindowScene:scene];
     car.frame = scene.coordinateSpace.bounds;
@@ -653,6 +977,7 @@ static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
                                       &portrait);
     UIEdgeInsets contentSafeArea = root.view.safeAreaInsets;
 
+    CSVideoFillUpdate();
     CSLog("transplanted %s as the window root (%.0fx%.0f at (%.0f,%.0f), portrait=%d, "
             "scene safe l=%.0f t=%.0f r=%.0f b=%.0f, "
             "content safe l=%.0f t=%.0f r=%.0f b=%.0f)",
@@ -665,7 +990,14 @@ static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
 }
 
 void CSStopMirroring(void) {
+    CSHideLaunchPlaceholder();
     if (!gTransplantedRoot) return;
+
+    gHandoffWindow.hidden = YES;
+    gHandoffWindow.rootViewController = nil;
+    gHandoffWindow = nil;
+    atomic_store(&gContentOnPhone, false);
+    gPhoneScene = nil;
 
     UIViewController *root = gTransplantedRoot;
     UIWindow *source = gSourceWindow;

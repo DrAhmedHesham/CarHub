@@ -33,6 +33,13 @@ void CSSetLeavesTemplateScenesAlone(BOOL leaveAlone);
 /// YES once a bridged car scene has connected in this process.
 BOOL CSHasActiveCarScene(void);
 BOOL CSIsBridgingForCar(void);
+/// Re-reads the Interface (idiom) setting after a preference change.
+void CSTraitsRefresh(void);
+/// YES while a transplanted app's UI has been handed back to the phone; the
+/// car shows a hand-off card meanwhile (CSMirror.m).
+BOOL CSCarContentIsOnPhone(void);
+/// Applies or removes Fill Screen on video layers shown on the car (CSVideoFill.m).
+void CSVideoFillUpdate(void);
 
 /// YES if this scene is one the tweak bridged onto the head-unit display.
 BOOL CSIsBridgedCarScene(UIScene *_Nullable scene);
@@ -82,6 +89,12 @@ BOOL CSAppIsSingleWindowOnly(void);
 /// impossible.
 void CSStartMirroringIntoScene(UIWindowScene *scene, CSAppOptions *options);
 void CSStopMirroring(void);
+/// Re-lays out the transplanted car window with new options. NO when nothing
+/// is transplanted (scene mode, or not on the car).
+BOOL CSReapplyMirrorGeometry(CSAppOptions *options);
+/// Re-applies orientation and scale to every live car scene from the current
+/// preferences, so a change in Settings shows on the car without relaunching.
+void CSReapplyCarSceneOptions(void);
 
 /// Enables UIKit's software keyboard for text responders hosted on a bridged
 /// external-display scene. The overrides are inactive without a live car scene.

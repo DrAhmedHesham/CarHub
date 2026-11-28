@@ -105,13 +105,12 @@ static BOOL CSAppHasNativeCarPlayCapability(void) {
 __attribute__((constructor))
 static void CSAppInit(void) {
     @autoreleasepool {
-        CSTimingLog("app init begin process=%s bundle=%s",
-                    NSProcessInfo.processInfo.processName.UTF8String,
+        // Nothing at all before this check: it runs in every UIKit process
+        // (widgets, extensions, system UI), and even a gated log call would
+        // read the preferences and subscribe that process to every change.
+        if (!CSProcessIsBridgeableApp()) return;
+        CSTimingLog("app init begin bundle=%s",
                     NSBundle.mainBundle.bundleIdentifier.UTF8String ?: "(none)");
-        if (!CSProcessIsBridgeableApp()) {
-            CSTimingLog("app init end not-bridgeable");
-            return;
-        }
 
         NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
         CSConfig *config = CSConfig.sharedConfig;
@@ -123,12 +122,14 @@ static void CSAppInit(void) {
         CSLog("loaded into %s (enabled=%d, allowlisted=%d)", bundleID.UTF8String,
                 config.isEnabled, [config isBundleEnabled:bundleID]);
 
-        if (!config.isEnabled) {
-            CSTimingLog("app init end globally-disabled");
-            return;
-        }
-        if (![config isBundleEnabled:bundleID]) {
-            CSTimingLog("app init end not-allowlisted bundle=%s", bundleID.UTF8String);
+        if (!config.isEnabled || ![config isBundleEnabled:bundleID]) {
+            CSTimingLog("app init end %s bundle=%s",
+                        config.isEnabled ? "not-allowlisted" : "globally-disabled",
+                        bundleID.UTF8String);
+            // Nothing was hooked, and enabling this app later only takes effect
+            // on its next launch, so this process has no use for live updates.
+            [config stopObservingChanges];
+            CSLogStopObservingChanges();
             return;
         }
 
@@ -166,6 +167,8 @@ static void CSAppInit(void) {
                     CSLog("config disabled while CarPlay scene is active; exiting app");
                     exit(0);
                 }
+                // Orientation and scale changes show on the car right away.
+                CSReapplyCarSceneOptions();
             });
         });
 

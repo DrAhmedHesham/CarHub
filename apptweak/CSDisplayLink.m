@@ -33,6 +33,11 @@
 /// display goes away mid-animation.
 static const CFTimeInterval kCSStandbyGrace = 0.1;
 
+/// While the car link is ticking, the standby link only needs to notice when
+/// it stops, so it runs at this low rate instead of the phone's full refresh
+/// rate (up to 120Hz on ProMotion) and takes the app's rate back on takeover.
+static const NSInteger kCSStandbyIdleFPS = 10;
+
 static const void *kCSPairKey = &kCSPairKey;
 
 /// Creating the pair re-enters both hooks (they are how the two links are made).
@@ -46,12 +51,39 @@ static _Thread_local BOOL gBuilding = NO;
 - (void)invalidateStandby;
 @end
 
+/// The standby link's target. CADisplayLink retains its target, so pointing it
+/// at the pair directly made pair and standby keep each other alive forever if
+/// the app dropped its link without invalidating it.
+@interface CSStandbyTickProxy : NSObject
+@property (nonatomic, weak) CSDisplayLinkPair *pair;
+@end
+
+@interface CSDisplayLinkPair ()
+- (void)csStandbyTick:(CADisplayLink *)link;
+@end
+
+@implementation CSStandbyTickProxy
+- (void)csStandbyTick:(CADisplayLink *)link {
+    CSDisplayLinkPair *pair = self.pair;
+    if (pair) {
+        [pair csStandbyTick:link];
+    } else {
+        [link invalidate];
+    }
+}
+@end
+
 @implementation CSDisplayLinkPair {
     id _target;                    // strong, exactly as CADisplayLink retains it
     SEL _selector;
     __weak CADisplayLink *_primary; // the app holds this one; weak breaks the cycle
     CADisplayLink *_standby;
     CFTimeInterval _lastPrimaryTick;
+    BOOL _standbyIdle;
+}
+
+- (void)dealloc {
+    [_standby invalidate];
 }
 
 - (instancetype)initWithTarget:(id)target selector:(SEL)selector {
@@ -89,8 +121,33 @@ static _Thread_local BOOL gBuilding = NO;
     ((void (*)(id, SEL, CADisplayLink *))objc_msgSend)(target, _selector, link);
 }
 
+- (void)setStandbyPaused:(BOOL)paused {
+    if (_standby && _standby.isPaused != paused) _standby.paused = paused;
+}
+
+/// Copies the app's requested rate onto the standby link (used on takeover and
+/// whenever the app changes its rate while the standby is delivering).
+- (void)syncStandbyRate {
+    CADisplayLink *primary = _primary;
+    if (!_standby || !primary || _standbyIdle) return;
+    if (@available(iOS 15.0, *)) {
+        _standby.preferredFrameRateRange = primary.preferredFrameRateRange;
+    } else {
+        _standby.preferredFramesPerSecond = primary.preferredFramesPerSecond;
+    }
+}
+
 - (void)csPrimaryTick:(CADisplayLink *)link {
     _lastPrimaryTick = CACurrentMediaTime();
+    if (_standby && !_standbyIdle) {
+        _standbyIdle = YES;
+        if (@available(iOS 15.0, *)) {
+            _standby.preferredFrameRateRange =
+                CAFrameRateRangeMake(kCSStandbyIdleFPS, kCSStandbyIdleFPS, kCSStandbyIdleFPS);
+        } else {
+            _standby.preferredFramesPerSecond = kCSStandbyIdleFPS;
+        }
+    }
     [self csForward:link];
 }
 
@@ -99,8 +156,9 @@ static _Thread_local BOOL gBuilding = NO;
     // Paused is the app's decision and applies to the pair, not to one link.
     if (!primary || primary.isPaused) return;
     if (CACurrentMediaTime() - _lastPrimaryTick < kCSStandbyGrace) return;
-    if (link.preferredFramesPerSecond != primary.preferredFramesPerSecond) {
-        link.preferredFramesPerSecond = primary.preferredFramesPerSecond;
+    if (_standbyIdle) {
+        _standbyIdle = NO;
+        [self syncStandbyRate];
     }
     [self csForward:link];
 }
@@ -123,11 +181,13 @@ static CADisplayLink *CSMakeBridgedLink(UIScreen *carScreen, UIScreen *originalS
 
     CSDisplayLinkPair *pair = [[CSDisplayLinkPair alloc] initWithTarget:target
                                                                selector:selector];
+    CSStandbyTickProxy *proxy = [CSStandbyTickProxy new];
+    proxy.pair = pair;
     gBuilding = YES;
     CADisplayLink *primary = [carScreen displayLinkWithTarget:pair
                                                      selector:@selector(csPrimaryTick:)];
     CADisplayLink *standby = originalScreen && originalScreen != carScreen
-        ? [originalScreen displayLinkWithTarget:pair
+        ? [originalScreen displayLinkWithTarget:proxy
                                        selector:@selector(csStandbyTick:)]
         : nil;
     gBuilding = NO;
@@ -184,6 +244,28 @@ static void cs_removeFromRunLoop(CADisplayLink *self, SEL _cmd, NSRunLoop *runLo
     [CSPairForLink(self) removeStandbyFromRunLoop:runLoop forMode:mode];
 }
 
+static void (*orig_setPaused)(CADisplayLink *, SEL, BOOL);
+
+static void cs_setPaused(CADisplayLink *self, SEL _cmd, BOOL paused) {
+    orig_setPaused(self, _cmd, paused);
+    // A paused app link must not leave the standby link waking the main thread.
+    [CSPairForLink(self) setStandbyPaused:paused];
+}
+
+static void (*orig_setPreferredFramesPerSecond)(CADisplayLink *, SEL, NSInteger);
+
+static void cs_setPreferredFramesPerSecond(CADisplayLink *self, SEL _cmd, NSInteger fps) {
+    orig_setPreferredFramesPerSecond(self, _cmd, fps);
+    [CSPairForLink(self) syncStandbyRate];
+}
+
+static void (*orig_setPreferredFrameRateRange)(CADisplayLink *, SEL, CAFrameRateRange);
+
+static void cs_setPreferredFrameRateRange(CADisplayLink *self, SEL _cmd, CAFrameRateRange range) {
+    orig_setPreferredFrameRateRange(self, _cmd, range);
+    [CSPairForLink(self) syncStandbyRate];
+}
+
 static void (*orig_invalidate)(CADisplayLink *, SEL);
 
 static void cs_invalidate(CADisplayLink *self, SEL _cmd) {
@@ -219,6 +301,14 @@ void CSInstallDisplayLinkBridge(void) {
     BOOL invalidate = CSSwizzleInstanceMethod(
         link, @selector(invalidate),
         (IMP)cs_invalidate, (IMP *)&orig_invalidate);
+    CSSwizzleInstanceMethod(link, @selector(setPaused:),
+                            (IMP)cs_setPaused, (IMP *)&orig_setPaused);
+    CSSwizzleInstanceMethod(link, @selector(setPreferredFramesPerSecond:),
+                            (IMP)cs_setPreferredFramesPerSecond,
+                            (IMP *)&orig_setPreferredFramesPerSecond);
+    CSSwizzleInstanceMethod(link, @selector(setPreferredFrameRateRange:),
+                            (IMP)cs_setPreferredFrameRateRange,
+                            (IMP *)&orig_setPreferredFrameRateRange);
 
     CSLog("display link bridge installed (class=%d screen=%d add=%d remove=%d "
           "invalidate=%d)", classLink, screenLink, add, remove, invalidate);

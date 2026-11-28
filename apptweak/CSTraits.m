@@ -4,6 +4,7 @@
 #import "CSLog.h"
 #import "CSPrivate.h"
 #import "CSRuntime.h"
+#import <stdatomic.h>
 
 // Gate G3. Apps that switch on traitCollection.userInterfaceIdiom see
 // UIUserInterfaceIdiomCarPlay and either fall through to a default branch with
@@ -16,14 +17,14 @@
 // measured from the head unit's own scene now (CSCarViewportForWindow), so the
 // override bought nothing but a phone-side UI laying out wrongly while bridged.
 
-static CSAppOptions *CSOptionsForThisApp(void) {
-    static CSAppOptions *options;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
-        options = [CSConfig.sharedConfig optionsForBundle:bundleID];
-    });
-    return options;
+/// The idiom mode currently selected for this app, refreshed whenever the
+/// preferences change (CSTraitsRefresh) so Interface switches live. Read on
+/// every idiom query, hence a plain atomic rather than a config lookup.
+static atomic_long gIdiomMode = CSIdiomModePhone;
+
+void CSTraitsRefresh(void) {
+    NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
+    atomic_store(&gIdiomMode, (long)[CSConfig.sharedConfig optionsForBundle:bundleID].idiomMode);
 }
 
 #pragma mark - Idiom
@@ -42,7 +43,7 @@ static UIUserInterfaceIdiom (*orig_deviceUserInterfaceIdiom)(id, SEL);
 static UIUserInterfaceIdiom CSForcedIdiom(UIUserInterfaceIdiom original) {
     if (!CSIsBridgingForCar()) return original;
 
-    switch (CSOptionsForThisApp().idiomMode) {
+    switch ((CSIdiomMode)atomic_load(&gIdiomMode)) {
         case CSIdiomModePhone: return UIUserInterfaceIdiomPhone;
         case CSIdiomModePad:   return UIUserInterfaceIdiomPad;
         case CSIdiomModeAuto:  return original;
@@ -87,21 +88,17 @@ static UIUserInterfaceIdiom cs_deviceUserInterfaceIdiom(id self, SEL _cmd) {
 #pragma mark - Install
 
 void CSInstallTraitOverrides(void) {
-    CSAppOptions *options = CSOptionsForThisApp();
-
-    BOOL traitIdiom = NO;
-    BOOL deviceIdiom = NO;
-    if (options.idiomMode != CSIdiomModeAuto) {
-        traitIdiom = CSSwizzleInstanceMethod(UITraitCollection.class,
+    CSTraitsRefresh();
+    // Installed whatever the current mode, so changing Interface in Settings
+    // takes effect without relaunching. Each query costs two atomic loads.
+    BOOL traitIdiom = CSSwizzleInstanceMethod(UITraitCollection.class,
                                               @selector(userInterfaceIdiom),
                                               (IMP)cs_userInterfaceIdiom,
                                               (IMP *)&orig_userInterfaceIdiom);
-        deviceIdiom = CSSwizzleInstanceMethod(UIDevice.class,
+    BOOL deviceIdiom = CSSwizzleInstanceMethod(UIDevice.class,
                                                @selector(userInterfaceIdiom),
                                                (IMP)cs_deviceUserInterfaceIdiom,
                                                (IMP *)&orig_deviceUserInterfaceIdiom);
-    }
-
     CSLog("trait overrides installed (traitIdiom=%d deviceIdiom=%d mode=%ld)",
-          traitIdiom, deviceIdiom, (long)options.idiomMode);
+          traitIdiom, deviceIdiom, atomic_load(&gIdiomMode));
 }

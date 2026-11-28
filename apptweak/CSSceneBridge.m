@@ -55,7 +55,7 @@ BOOL CSIsCarSceneRole(NSString *role) {
 /// override reads this on every trait query.
 static atomic_bool gBridgingForCar;
 
-BOOL CSIsBridgingForCar(void) { return atomic_load(&gBridgingForCar); }
+BOOL CSIsBridgingForCar(void) { return atomic_load(&gBridgingForCar) && !CSCarContentIsOnPhone(); }
 
 /// Sessions whose role we rewrote. Weak, so a disconnected scene's session does
 /// not keep anything alive.
@@ -134,7 +134,7 @@ BOOL CSHasActiveCarScene(void) { return gConfiguredScenes.count > 0; }
 /// own if the scene is torn down without a disconnect notification.
 static __weak UIScreen *gCarScreen;
 
-UIScreen *CSCarScreen(void) { return gCarScreen; }
+UIScreen *CSCarScreen(void) { return CSCarContentIsOnPhone() ? nil : gCarScreen; }
 
 static NSString *CSSceneIdentifier(UIScene *scene) {
     return scene.session.persistentIdentifier ?: @"";
@@ -395,6 +395,29 @@ void CSApplyScaleToCarScene(UIWindowScene *scene, CSAppOptions *options) {
     }
 }
 
+void CSReapplyCarSceneOptions(void) {
+    CSTraitsRefresh();
+    if (!CSHasActiveCarScene()) return;
+    NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
+    CSAppOptions *options = [CSConfig.sharedConfig optionsForBundle:bundleID];
+    if (!CSReapplyMirrorGeometry(options)) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            if (![gConfiguredScenes containsObject:CSSceneIdentifier(scene)]) continue;
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            CSApplyScaleToCarScene(windowScene, options);
+            // Make the app lay its UI out again for the new canvas and idiom.
+            for (UIWindow *window in windowScene.windows) {
+                [window.rootViewController.view setNeedsLayout];
+                [window layoutIfNeeded];
+            }
+            CSLog("car scene re-laid out (layout=%ld, scale=%.2f)",
+                  (long)options.layoutMode, options.scale);
+        }
+    }
+    CSVideoFillUpdate();
+}
+
 #pragma mark - Scene lifecycle
 
 static void CSCarSceneConnected(UIScene *scene) {
@@ -431,6 +454,7 @@ static void CSCarSceneConnected(UIScene *scene) {
         // The app's own scene delegate has already built its UI by now; all that
         // is left is the geometry adjustment.
         CSApplyScaleToCarScene(windowScene, options);
+        CSVideoFillUpdate();
     }
 }
 
@@ -439,7 +463,20 @@ static void CSCarSceneDisconnected(UIScene *scene) {
     // same session be treated as a fresh scene that gets its geometry applied.
     [gConfiguredScenes removeObject:CSSceneIdentifier(scene)];
     if (gConfiguredScenes.count == 0) atomic_store(&gBridgingForCar, false);
-    gCarScreen = nil;
+    // Another car scene can still be live (CarPlay reconnects a session before
+    // the old one is gone); keep following its screen rather than dropping the
+    // display link and keyboard back to the phone.
+    UIScreen *remaining = nil;
+    if (gConfiguredScenes.count > 0) {
+        for (UIScene *other in UIApplication.sharedApplication.connectedScenes) {
+            if (other == scene || ![other isKindOfClass:UIWindowScene.class]) continue;
+            if ([gConfiguredScenes containsObject:CSSceneIdentifier(other)]) {
+                remaining = ((UIWindowScene *)other).screen;
+                break;
+            }
+        }
+    }
+    gCarScreen = remaining;
     CSLog("car scene disconnected");
     CSStopMirroring();
 }
