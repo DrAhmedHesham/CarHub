@@ -11,7 +11,7 @@ export ARCHS = arm64 arm64e
 # can consider an enabled system app without filtering it out of Settings.
 export CARSURF_HIDE_SYSTEM_APPS ?= 0
 
-INSTALL_TARGET_PROCESSES = SpringBoard CarPlay Preferences
+INSTALL_TARGET_PROCESSES = SpringBoard CarPlay CarPlayTemplateUIHost Preferences
 
 include $(THEOS)/makefiles/common.mk
 

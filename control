@@ -1,12 +1,14 @@
-Package: com.pavunato.carsurf
-Name: CarSurf
-Version: 0.2.9-1
+Package: com.drahmedhesham.carhub
+Name: CarHub
+Version: 1.0.0
 Architecture: iphoneos-arm64
-Description: Run any app on your CarPlay display. A CarBridge-equivalent tweak rebuilt for the modern (iOS 15-18) CarPlay pipeline.
+Description: Every app, on CarPlay. Run any installed app on your car's display with its full interface.
 Depends: firmware (>= 15.0), mobilesubstrate, preferenceloader
 Recommends: com.opa334.libsandy
-Maintainer: pavunato
-Author: pavunato
+Conflicts: com.pavunato.carsurf
+Replaces: com.pavunato.carsurf
+Maintainer: Ahmed Hesham
+Author: Ahmed Hesham
+Icon: file:///var/jb/Library/PreferenceBundles/CSPrefs.bundle/icon@3x.png
 Section: Tweaks
 Tag: compatible::ios18
-Depiction: https://repopo.pages.dev/changelogs/carsurf-0.2.9.html

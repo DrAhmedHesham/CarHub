@@ -1,0 +1,17 @@
+#!/bin/sh
+# Clean up what the tweak creates at runtime. Settings are kept on a plain
+# remove, so reinstalling restores them, and deleted only on purge.
+case "$1" in
+    remove|purge)
+        for ROOT in /var/jb ""; do
+            rm -rf "$ROOT/Library/CarSurf" 2>/dev/null || true
+        done
+        rm -f /var/tmp/.carsurf-relay.plist /var/tmp/carsurf.log 2>/dev/null || true
+        rm -f /var/mobile/Library/Logs/carsurf.log /var/mobile/Library/Logs/carsurf.log.1 2>/dev/null || true
+        ;;
+esac
+if [ "$1" = "purge" ]; then
+    rm -f /var/mobile/Library/Preferences/com.pavunato.carsurf.plist \
+          /var/mobile/Library/Preferences/.carsurf-disable 2>/dev/null || true
+fi
+exit 0
