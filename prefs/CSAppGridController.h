@@ -2,8 +2,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Apps as a grid of icons. Tap an icon to put that app on the car or take it
-/// off; hold it for a menu with Customize. Apps on the car are grouped first.
+/// Apps as a grid of icons, apps on the car first. Tap an app that is off to
+/// add it; tap an app on the car to open its settings (where it can also be
+/// removed). Holding any app offers Customize.
 @interface CSAppGridController : PSViewController
 @end
 

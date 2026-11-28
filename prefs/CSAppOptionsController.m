@@ -63,7 +63,8 @@
 
     PSSpecifier *video = [PSSpecifier groupSpecifierWithName:@"Video"];
     [video setProperty:@"Fill Screen zooms video to cover the whole car display, trimming the top "
-                       @"and bottom instead of showing black bars."
+                       @"and bottom instead of black bars. If the picture runs ahead of the sound, "
+                       @"raise Video Delay until they match."
                 forKey:@"footerText"];
     [result addObject:video];
     PSSpecifier *fill = [PSSpecifier preferenceSpecifierNamed:@"Fill Screen with Video"
@@ -85,7 +86,7 @@
                                                           edit:Nil];
     [delay setProperty:CSDelayCell.class forKey:@"cellClass"];
     [delay setProperty:self.bundleIdentifier forKey:@"carhubScope"];
-    [delay setProperty:@(126.0) forKey:@"height"];
+    [delay setProperty:@(96.0) forKey:@"height"];
     [result addObject:delay];
 
     [result addObject:[PSSpecifier groupSpecifierWithName:nil]];

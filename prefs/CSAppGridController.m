@@ -77,7 +77,7 @@ static const CGFloat kIconSide = 56;
     ]];
     self.isAccessibilityElement = YES;
     self.accessibilityTraits = UIAccessibilityTraitButton;
-    self.accessibilityHint = @"Adds or removes it from your car. Hold for more options.";
+    self.accessibilityHint = nil;
     return self;
 }
 
@@ -89,6 +89,7 @@ static const CGFloat kIconSide = 56;
     _icon.alpha = on ? 1.0 : 0.55;
     self.accessibilityLabel = name;
     self.accessibilityValue = on ? @"On your car" : @"Off";
+    self.accessibilityHint = on ? @"Opens its car settings." : @"Adds it to your car.";
 
     NSString *bundleID = self.bundleIdentifier;
     __weak CSAppGridCell *weakSelf = self;
@@ -227,9 +228,10 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
         NSString *section = [controller->_source.snapshot.sectionIdentifiers objectAtIndex:indexPath.section];
         NSUInteger count = [controller->_source.snapshot numberOfItemsInSection:section];
         if ([section isEqualToString:kSectionOn]) {
-            header.label.text = [NSString stringWithFormat:@"ON YOUR CAR · %lu", (unsigned long)count];
+            header.label.text = [NSString stringWithFormat:@"ON YOUR CAR · %lu · TAP TO CUSTOMIZE",
+                                                           (unsigned long)count];
         } else {
-            header.label.text = controller->_query.length ? @"RESULTS" : @"ALL APPS";
+            header.label.text = controller->_query.length ? @"RESULTS" : @"TAP TO ADD";
         }
     }];
     _source = [[UICollectionViewDiffableDataSource alloc]
@@ -363,7 +365,13 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
     [collectionView deselectItemAtIndexPath:indexPath animated:NO];
     NSString *bundleID = [_source itemIdentifierForIndexPath:indexPath];
     if (!bundleID) return;
-    [self setApp:bundleID on:![CSPrefsStore.sharedStore isAppEnabled:bundleID]];
+    // An app on the car opens its settings; an app that is off is added. Taking
+    // an app off the car is on its settings page, so a stray tap never removes it.
+    if ([CSPrefsStore.sharedStore isAppEnabled:bundleID]) {
+        [self openSettingsForApp:bundleID];
+    } else {
+        [self setApp:bundleID on:YES];
+    }
 }
 
 - (UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView
@@ -374,7 +382,6 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
     __weak CSAppGridController *weakSelf = self;
     return [UIContextMenuConfiguration configurationWithIdentifier:bundleID previewProvider:nil
                                                     actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
-        BOOL on = [CSPrefsStore.sharedStore isAppEnabled:bundleID];
         UIAction *customize = [UIAction actionWithTitle:@"Customize"
                                                   image:[UIImage systemImageNamed:@"slider.horizontal.3"]
                                              identifier:nil
@@ -383,16 +390,9 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
             if (![CSPrefsStore.sharedStore isAppEnabled:bundleID]) [controller setApp:bundleID on:YES];
             [controller openSettingsForApp:bundleID];
         }];
-        UIAction *toggle = [UIAction actionWithTitle:on ? @"Remove from Car" : @"Add to Car"
-                                               image:[UIImage systemImageNamed:on ? @"minus.circle" : @"plus.circle"]
-                                          identifier:nil
-                                             handler:^(UIAction *action) {
-            [weakSelf setApp:bundleID on:!on];
-        }];
-        if (on) toggle.attributes = UIMenuElementAttributesDestructive;
         CSAppGridController *controller = weakSelf;
         NSString *title = controller ? (controller->_names[bundleID] ?: @"") : @"";
-        return [UIMenu menuWithTitle:title children:@[ customize, toggle ]];
+        return [UIMenu menuWithTitle:title children:@[ customize ]];
     }];
 }
 
@@ -423,7 +423,7 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
         alertControllerWithTitle:[NSString stringWithFormat:@"Set Up %@ for Video?", _names[bundleID] ?: @"This App"]
                          message:@"Wide uses the whole car screen and Fill Screen removes the black bars "
                                  @"beside videos by trimming a little off the top and bottom. You can "
-                                 @"change this anytime: hold the app's icon and choose Customize."
+                                 @"change this anytime by tapping the app."
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Not Now" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Use Video Setup" style:UIAlertActionStyleDefault

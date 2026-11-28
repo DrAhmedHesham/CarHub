@@ -3,6 +3,10 @@
 #import "CSPrefsUI.h"
 #import "CSSettingsCells.h"
 #import "CSConfigLocation.h"
+#import <MessageUI/MessageUI.h>
+
+/// Where users can send their logs for help.
+static NSString *const kSupportEmail = @"carhub@drahmed.me";
 
 NSString *CSCarHubVersion(void) {
     NSString *version = [[NSBundle bundleForClass:CSHelpController.class]
@@ -11,6 +15,9 @@ NSString *CSCarHubVersion(void) {
 }
 
 #pragma mark - Help & Logs
+
+@interface CSHelpController () <MFMailComposeViewControllerDelegate>
+@end
 
 @implementation CSHelpController
 
@@ -77,7 +84,8 @@ static void CSAppendLog(NSMutableString *out, NSString *title, NSString *path, N
     [out appendFormat:@"\n===== %@ (%@) =====\n%@\n", title, path, text];
 }
 
-- (void)shareLogs {
+/// Builds the report file; nil (after telling the user) if it can't be written.
+- (NSURL *)writeLogReport {
     NSMutableString *report = [NSMutableString new];
     NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
     NSString *model = UIDevice.currentDevice.model;
@@ -115,9 +123,65 @@ static void CSAppendLog(NSMutableString *out, NSString *title, NSString *path, N
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
+        return nil;
+    }
+    return file;
+}
+
+- (void)shareLogs {
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:@"Share Logs"
+                         message:@"Sends one file with CarHub's settings and logs. It contains no messages, "
+                                 @"photos or passwords."
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Email to CarHub Support" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) { [self emailLogs]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Share\u2026" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) { [self presentShareSheet]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect =
+        CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)emailLogs {
+    if (![MFMailComposeViewController canSendMail]) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:@"Mail Isn't Set Up"
+                             message:[NSString stringWithFormat:@"Add an account in the Mail app, or choose Share and "
+                                                                @"send the file to %@ another way.", kSupportEmail]
+                      preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Share\u2026" style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) { [self presentShareSheet]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
         return;
     }
+    NSURL *file = [self writeLogReport];
+    NSData *data = file ? [NSData dataWithContentsOfURL:file] : nil;
+    if (!data) return;
 
+    NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
+    MFMailComposeViewController *mail = [MFMailComposeViewController new];
+    mail.mailComposeDelegate = self;
+    [mail setToRecipients:@[ kSupportEmail ]];
+    [mail setSubject:[NSString stringWithFormat:@"CarHub %@ logs (iOS %ld.%ld.%ld)", CSCarHubVersion(),
+                                                (long)os.majorVersion, (long)os.minorVersion, (long)os.patchVersion]];
+    [mail setMessageBody:@"What happened, and what were you doing when it did?\n\n" isHTML:NO];
+    [mail addAttachmentData:data mimeType:@"text/plain" fileName:file.lastPathComponent];
+    [self presentViewController:mail animated:YES completion:nil];
+}
+
+- (void)mailComposeController:(MFMailComposeViewController *)controller
+          didFinishWithResult:(MFMailComposeResult)result
+                        error:(NSError *)error {
+    [controller dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)presentShareSheet {
+    NSURL *file = [self writeLogReport];
+    if (!file) return;
     UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[ file ]
                                                                         applicationActivities:nil];
     UIPopoverPresentationController *popover = share.popoverPresentationController;
@@ -131,33 +195,4 @@ static void CSAppendLog(NSMutableString *out, NSString *title, NSString *path, N
 
 @end
 
-#pragma mark - Video Delay (car-wide)
 
-@implementation CSCarDelayController
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title = @"Video Delay";
-}
-
-- (NSArray<PSSpecifier *> *)buildSpecifiers {
-    PSSpecifier *group = [PSSpecifier groupSpecifierWithName:nil];
-    [group setProperty:@"Some cars play sound later than the picture. Play a video with someone "
-                       @"talking and raise this until their lips match the sound. It's a property "
-                       @"of the car, so this one setting covers every app; an app that is still off "
-                       @"can have its own value on its page. Works with YouTube and most video players."
-                forKey:@"footerText"];
-    PSSpecifier *delay = [PSSpecifier preferenceSpecifierNamed:@"Video Delay"
-                                                        target:self
-                                                           set:NULL
-                                                           get:NULL
-                                                        detail:Nil
-                                                          cell:PSSegmentCell
-                                                          edit:Nil];
-    [delay setProperty:CSDelayCell.class forKey:@"cellClass"];
-    [delay setProperty:@"defaults" forKey:@"carhubScope"];
-    [delay setProperty:@(96.0) forKey:@"height"];
-    return @[ group, delay ];
-}
-
-@end

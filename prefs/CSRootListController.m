@@ -5,9 +5,9 @@
 #import "CSPrefsStore.h"
 #import "CSPrefsUI.h"
 
-// Home: a graphite banner with the live status, then one short list —
-// Enable CarHub, Apps (opens the app grid), Video Delay, Help & Logs and
-// Source Code. Everything about a single app lives on that app's own page.
+// Home: a graphite banner with the live status, then one short list:
+// Enable CarHub, Apps (opens the app grid), Help & Logs and Source Code.
+// Everything about a single app, Video Delay included, lives on its own page.
 @implementation CSRootListController {
     CSHeroHeader *_hero;
 }
@@ -43,22 +43,7 @@
     [apps setProperty:CSSettingsIcon(@"square.grid.2x2.fill", UIColor.systemBlueColor) forKey:@"iconImage"];
     [specifiers addObject:apps];
 
-    PSSpecifier *delay = [PSSpecifier preferenceSpecifierNamed:@"Video Delay"
-                                                       target:self
-                                                          set:NULL
-                                                          get:@selector(readDelaySummary:)
-                                                       detail:CSCarDelayController.class
-                                                         cell:PSLinkListCell
-                                                         edit:Nil];
-    [delay setProperty:CSSettingsIcon(@"waveform", UIColor.systemPurpleColor) forKey:@"iconImage"];
-    [specifiers addObject:delay];
-
-    PSSpecifier *aboutGroup = [PSSpecifier groupSpecifierWithName:nil];
-    [aboutGroup setProperty:[NSString stringWithFormat:@"CarHub %@ by Ahmed Hesham\nBased on CarSurf by pavunato",
-                                                       CSCarHubVersion()]
-                     forKey:@"footerText"];
-    [aboutGroup setProperty:@(NSTextAlignmentCenter) forKey:@"footerAlignment"];
-    [specifiers addObject:aboutGroup];
+    [specifiers addObject:[PSSpecifier groupSpecifierWithName:nil]];
 
     PSSpecifier *help = [PSSpecifier preferenceSpecifierNamed:@"Help & Logs"
                                                       target:self
@@ -87,7 +72,7 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self updateStatus];
-    // The Apps row and Video Delay value change on the pages behind them.
+    // The Apps row changes on the page behind it.
     [self.table reloadData];
 }
 
@@ -143,10 +128,6 @@
     dispatch_async(dispatch_get_main_queue(), ^{
         CSPromptRespring(self, on ? @"CarHub Is On" : @"CarHub Is Off", @"Respring now to apply this change.");
     });
-}
-
-- (id)readDelaySummary:(PSSpecifier *)specifier {
-    return CSDelayText([[CSPrefsStore.sharedStore defaultValueForKey:@"videoDelay"] doubleValue]);
 }
 
 - (void)openSourceCode {

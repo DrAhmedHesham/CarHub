@@ -35,7 +35,7 @@ NSString *CSDelayText(double seconds) {
     [_value setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
     UIButtonConfiguration *config = UIButtonConfiguration.grayButtonConfiguration;
-    config.title = @"Use Car Default";
+    config.title = @"Reset";
     config.buttonSize = UIButtonConfigurationSizeMini;
     config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     _useDefault = [UIButton buttonWithConfiguration:config primaryAction:nil];
@@ -118,10 +118,7 @@ NSString *CSDelayText(double seconds) {
     _slider.value = (float)(seconds * 1000.0);
     _value.text = CSDelayText(seconds);
     _useDefault.hidden = !(self.isApp && own);
-    _caption.hidden = !self.isApp;
-    _caption.text = [NSString stringWithFormat:@"Car default is %@. Change it here only if this app is out "
-                                               @"of sync when others are fine.",
-                                               CSDelayText(self.carDefault).lowercaseString];
+    _caption.hidden = YES;
 }
 
 - (void)moved:(UISlider *)slider {

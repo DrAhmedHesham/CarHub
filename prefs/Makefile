@@ -17,7 +17,7 @@ CSPrefs_FILES += ../shared/CSAppFilter.m
 
 CSPrefs_CFLAGS = -fobjc-arc -I../shared -DCARSURF_HIDE_SYSTEM_APPS=$(CARSURF_HIDE_SYSTEM_APPS)
 CSPrefs_INSTALL_PATH = /Library/PreferenceBundles
-CSPrefs_FRAMEWORKS = UIKit Foundation
+CSPrefs_FRAMEWORKS = UIKit Foundation MessageUI
 CSPrefs_PRIVATE_FRAMEWORKS = Preferences
 CSPrefs_LDFLAGS = -Wl,-segalign,4000
 

@@ -2,9 +2,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Video Delay slider. With the specifier's "carhubScope" set to @"defaults" it
-/// edits the car-wide value; set to a bundle identifier it edits that app's
-/// own value, shows the car default underneath, and offers "Use Car Default".
+/// Video Delay slider. "carhubScope" is a bundle identifier (that app's own
+/// value, with Reset once it has one) or @"defaults" (the value every app
+/// falls back to).
 @interface CSDelayCell : PSTableCell
 @end
 
