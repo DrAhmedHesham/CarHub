@@ -7,7 +7,7 @@ const CGFloat CSCarPreviewCellHeight = 458.0;
 
 /// Car screens are typically 230-270 points tall; Auto scale is previewed for a
 /// 250 point screen (the car itself computes it from its real height).
-static const CGFloat kPreviewAutoScale = 250.0 / 320.0;
+static const CGFloat kPreviewAutoScale = 1.0;
 
 static const CGFloat kPreviewHeight = 176.0;
 
@@ -177,7 +177,7 @@ void CSPresentDisplayPresets(UIViewController *controller, NSString *scope, UIVi
         @[ @"Full Screen  \u00b7  Wide, Auto scale", @(CSLayoutModeHorizontal), NSNull.null ],
         @[ @"Like the Phone  \u00b7  Tall", @(CSLayoutModeVertical), NSNull.null ],
         @[ @"Larger Controls  \u00b7  Wide, 1.00\u00d7", @(CSLayoutModeHorizontal), @1.0 ],
-        @[ @"More Content  \u00b7  Wide, 0.70\u00d7", @(CSLayoutModeHorizontal), @0.7 ],
+        @[ @"More Content  \u00b7  Wide, 0.70\u00d7 (not for video)", @(CSLayoutModeHorizontal), @0.7 ],
     ];
     for (NSArray *preset in presets) {
         [sheet addAction:[UIAlertAction actionWithTitle:preset[0]

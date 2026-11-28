@@ -5,7 +5,7 @@
     CFBundleInfoDictionaryVersion = "6.0";
     CFBundleName = CSPrefs;
     CFBundlePackageType = BNDL;
-    CFBundleShortVersionString = "1.0.3";
+    CFBundleShortVersionString = "1.0.4";
     CFBundleVersion = "1.0";
     NSPrincipalClass = CSRootListController;
 }

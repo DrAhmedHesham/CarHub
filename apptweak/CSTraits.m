@@ -22,9 +22,48 @@
 /// every idiom query, hence a plain atomic rather than a config lookup.
 static atomic_long gIdiomMode = CSIdiomModePhone;
 
+/// Set when this app keeps dying right after launch with the iPad interface;
+/// it then gets the iPhone interface until Interface is switched to iPhone and
+/// back, which retries iPad.
+static atomic_bool gPadBlocked;
+
+/// Launch bookkeeping in the app's own tmp folder (always writable, even in the
+/// sandbox): "quick" counts launches that ended within 20 seconds.
+static void CSCheckPadLaunchSafety(CSIdiomMode requested) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"carhub-launch.plist"];
+    NSMutableDictionary *state = [[NSDictionary dictionaryWithContentsOfFile:path] mutableCopy]
+        ?: [NSMutableDictionary new];
+    if (requested != CSIdiomModePad) {
+        [state removeObjectForKey:@"padBlocked"];
+        state[@"quick"] = @0;
+        [state writeToFile:path atomically:YES];
+        return;
+    }
+    NSInteger quick = [state[@"quick"] integerValue];
+    if (quick >= 2) state[@"padBlocked"] = @YES;
+    if ([state[@"padBlocked"] boolValue]) {
+        atomic_store(&gPadBlocked, true);
+        CSLog("iPad interface turned off for this app: it quit right after launch %ld times "
+              "with it. Using the iPhone interface; switch Interface to iPhone and back to retry.",
+              (long)quick);
+    }
+    state[@"quick"] = @(quick + 1);
+    [state writeToFile:path atomically:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        NSMutableDictionary *now = [[NSDictionary dictionaryWithContentsOfFile:path] mutableCopy]
+            ?: [NSMutableDictionary new];
+        now[@"quick"] = @0;
+        [now writeToFile:path atomically:YES];
+    });
+}
+
 void CSTraitsRefresh(void) {
     NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"";
-    atomic_store(&gIdiomMode, (long)[CSConfig.sharedConfig optionsForBundle:bundleID].idiomMode);
+    CSIdiomMode mode = [CSConfig.sharedConfig optionsForBundle:bundleID].idiomMode;
+    static dispatch_once_t launchOnce;
+    dispatch_once(&launchOnce, ^{ CSCheckPadLaunchSafety(mode); });
+    if (mode == CSIdiomModePad && atomic_load(&gPadBlocked)) mode = CSIdiomModePhone;
+    atomic_store(&gIdiomMode, (long)mode);
 }
 
 #pragma mark - Idiom

@@ -45,7 +45,8 @@
 
     PSSpecifier *display = [PSSpecifier groupSpecifierWithName:@"Car Display"];
     [display setProperty:@"Auto picks Wide for apps that rotate and Tall for apps that only work "
-                         @"upright, and fits the scale to your car's screen. iPad gives apps that "
+                         @"upright, and draws the app 1:1 like a stock CarPlay app. A scale below 1x fits "
+                         @"more on screen, but some video players stop playing there. iPad gives apps that "
                          @"support it their iPad layout; it applies the next time the app opens."
                   forKey:@"footerText"];
     [result addObject:display];

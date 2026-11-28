@@ -221,16 +221,6 @@ static BOOL cs_supportsMultipleScenes(id self, SEL _cmd) {
     return YES;
 }
 
-static BOOL (*orig_appSupportsMultipleScenes)(id, SEL);
-
-/// The public UIApplication property. The private manifest class the hook
-/// above targets is gone on recent releases, which left an app that was already
-/// open on the phone unable to also open on the car.
-static BOOL cs_appSupportsMultipleScenes(id self, SEL _cmd) {
-    if (!CSBridgingEnabledForThisApp()) return orig_appSupportsMultipleScenes(self, _cmd);
-    return YES;
-}
-
 #pragma mark - Manifest configuration fallback
 
 // Rewriting the role is usually enough, because the app's Info.plist has a
@@ -373,15 +363,14 @@ void CSNeutralizeResidualSafeArea(UIWindow *window) {
 
 #pragma mark - Scale
 
-/// Phone apps lay out for a landscape height of roughly 320 points or more; car
-/// screens are often only 230-270. Auto scale gives the app that much canvas
-/// (drawn proportionally smaller) and never enlarges past 1.0.
-static const CGFloat kCSAutoCanvasHeight = 320.0;
-
+/// Auto draws the app 1:1 in the car's own points, like a stock CarPlay app.
+/// Shrinking to fit more (below 1.0) makes the window larger than the car's
+/// screen, and several video players (Smarters, for one) stop drawing frames
+/// in a window like that, so it is only ever a manual choice.
 CGFloat CSEffectiveScale(CSAppOptions *options, CGSize viewport) {
+    (void)viewport;
     if (!options.scaleIsAuto) return options.scale > 0.01 ? options.scale : 1.0;
-    if (viewport.height < 1.0) return 1.0;
-    return MIN(1.0, MAX(0.6, viewport.height / kCSAutoCanvasHeight));
+    return 1.0;
 }
 
 BOOL CSAppSupportsLandscape(void) {
@@ -570,19 +559,10 @@ void CSInstallSceneBridge(void) {
         UISceneSession.class, @selector(role),
         (IMP)cs_sessionRole, (IMP *)&orig_sessionRole);
 
-    Class manifest = nil;
-    for (NSString *name in @[ @"UIApplicationSceneManifest", @"_UIApplicationSceneManifest",
-                              @"UISApplicationSceneManifest" ]) {
-        manifest = NSClassFromString(name);
-        if (manifest) break;
-    }
+    Class manifest = CSLookupClass("UIApplicationSceneManifest");
     BOOL multiScene = CSSwizzleInstanceMethod(
         manifest, @selector(supportsMultipleScenes),
         (IMP)cs_supportsMultipleScenes, (IMP *)&orig_supportsMultipleScenes);
-    if (CSSwizzleInstanceMethod(UIApplication.class, @selector(supportsMultipleScenes),
-                                (IMP)cs_appSupportsMultipleScenes, (IMP *)&orig_appSupportsMultipleScenes)) {
-        multiScene = YES;
-    }
 
     // The lookup selector has moved across releases; take whichever exists.
     static const char *const kRoleLookupSelectors[] = {

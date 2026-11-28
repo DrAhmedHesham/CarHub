@@ -7,7 +7,7 @@
 <p align="center"><b>Every app, on CarPlay.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.3-30d158?style=flat-square" alt="version 1.0.3">
+  <img src="https://img.shields.io/badge/version-1.0.4-30d158?style=flat-square" alt="version 1.0.4">
   <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
   <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
   <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
@@ -134,6 +134,12 @@ Switching CarHub back on in Settings removes that file.
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
 ## Changelog
+
+### 1.0.4
+
+- Auto scale now draws apps 1:1 in the car's own points, like a stock CarPlay app. Shrinking below 1x made some video players (Smarters) stop playing; it is now a manual choice only.
+- Fixed YouTube quitting at launch, caused by a multi-window change in 1.0.3 that is now reverted.
+- If an app keeps quitting right after launch with the iPad interface, it falls back to the iPhone interface on its own.
 
 ### 1.0.3
 
