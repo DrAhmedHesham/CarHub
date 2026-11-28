@@ -5,6 +5,7 @@
 #import "CSLog.h"
 #import <notify.h>
 #import <sys/stat.h>
+#import <unistd.h>
 
 
 // App sandboxes deny the shared Preferences directory. libSandy is the clean fix,
@@ -24,6 +25,14 @@ static void CSWriteRelay(void) {
     NSString *kPrefsPath = CSPreferencesPath();
     NSString *kRelayPath = CSRelayMirrorPath();
 
+    if (![NSFileManager.defaultManager fileExistsAtPath:kPrefsPath]) {
+        // No preferences means off. A relay left behind would keep sandboxed
+        // apps bridging with settings that no longer exist.
+        if (unlink(kRelayPath.fileSystemRepresentation) == 0) {
+            CSVLog("preferences removed; relay removed");
+        }
+        return;
+    }
     NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:kPrefsPath];
     if (!prefs) {
         CSVLog("no preferences at %s; leaving relay untouched", kPrefsPath.UTF8String);

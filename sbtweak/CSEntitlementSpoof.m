@@ -3,6 +3,7 @@
 #import "CSSystemInternal.h"
 #import "CSConfig.h"
 #import "CSLog.h"
+#import "CSConfigLocation.h"
 #import "CSPrivate.h"
 #import "CSRuntime.h"
 #import <objc/message.h>
@@ -83,7 +84,10 @@ void CSInstallEntitlementSpoof(void) {
     // The default is deliberately conservative; the aggressive path exists because
     // Apple renames these getters between releases and a rename would otherwise
     // silently disable the tweak.
-    BOOL aggressive = [[NSUserDefaults standardUserDefaults] boolForKey:@"CSAggressiveEntitlements"];
+    // Read from CarHub's own preferences: NSUserDefaults here is the host
+    // process's domain (CarPlay's), where this key could never be set.
+    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:CSPreferencesPath()];
+    BOOL aggressive = [prefs[@"aggressiveEntitlements"] boolValue];
 
     __block NSUInteger patched = 0;
     __block NSUInteger skipped = 0;
@@ -132,6 +136,6 @@ void CSInstallEntitlementSpoof(void) {
     if (patched == 0) {
         CSLog("WARNING: no CARAppEntitlements getters matched. CarPlay's "
                 "capability API has probably been renamed — set "
-                "CSAggressiveEntitlements or run tools/carsurf-audit.");
+                "aggressiveEntitlements in the preferences or run tools/carsurf-audit.");
     }
 }

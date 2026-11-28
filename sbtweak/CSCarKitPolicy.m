@@ -8,6 +8,8 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <notify.h>
+#import <stdatomic.h>
+#import <unistd.h>
 #import <UIKit/UIKit.h>
 
 static __strong id gLastVehicleIdentifier;
@@ -712,6 +714,7 @@ static NSMutableSet<NSString *> *gDashboardRemovedIdentifiers;
 static NSString *CSFactoryObjectBundleIdentifier(id object);
 static NSArray *CSUninstallApplicationIdentifiers(id applications);
 static void CSRemoveDashboardApplications(NSArray<NSString *> *identifiers);
+static BOOL CSRefreshDashboardHome(void);
 static id CSFilterIconLayoutState(id state);
 static void CSSBSRefreshIconState(void);
 
@@ -927,13 +930,22 @@ static void CSInstallDBApplicationDeclarationBridge(void) {
 // for the process lifetime. DashBoard references these non-retained while it
 // resolves policy/icons; freeing them left dangling references and CarPlay
 // crashed with EXC_BAD_ACCESS / PAC failure. Shares gPinnedRosterInfos with the
-// FBS roster injection; all callers run on the main queue, so a plain nil-check
-// is sufficient. Bounded (one entry per enabled app).
+// FBS roster injection, which runs off the main queue, so access is locked.
+// Each object is pinned once.
+static id CSPinLock(void) {
+    static id lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
 static void CSPinDashboardObject(id object) {
     if (!object) return;
-    if (!gPinnedRosterInfos) gPinnedRosterInfos = [NSMutableArray new];
-    if (![gPinnedRosterInfos containsObject:object]) {
-        [gPinnedRosterInfos addObject:object];
+    @synchronized (CSPinLock()) {
+        if (!gPinnedRosterInfos) gPinnedRosterInfos = [NSMutableArray new];
+        if ([gPinnedRosterInfos indexOfObjectIdenticalTo:object] == NSNotFound) {
+            [gPinnedRosterInfos addObject:object];
+        }
     }
 }
 
@@ -1369,25 +1381,44 @@ static NSString *CSIconStateVehicleKey(id vehicleID) {
     return [vehicleID description].length ? [vehicleID description] : @"(default)";
 }
 
+// Icon-state completions arrive on DashBoard's queues, not only main.
+static id CSIconStateLock(void) {
+    static id lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [NSObject new]; });
+    return lock;
+}
+
+static NSUInteger CSGoodIconStateCount(void) {
+    @synchronized (CSIconStateLock()) {
+        return gLastGoodIconStates.count;
+    }
+}
+
 static void CSRememberGoodIconState(id state, id vehicleID) {
     NSUInteger count = CSIconStateVisibleCount(state);
     if (count == 0) return;
-    if (!gLastGoodIconStates) gLastGoodIconStates = [NSMutableDictionary new];
     NSString *key = CSIconStateVehicleKey(vehicleID);
-    gLastGoodIconStates[key] = state;
-    // Keep the legacy single-state diagnostics in sync for existing log/tools.
-    gLastGoodIconState = state;
-    gLastGoodIconCount = count;
+    @synchronized (CSIconStateLock()) {
+        if (!gLastGoodIconStates) gLastGoodIconStates = [NSMutableDictionary new];
+        gLastGoodIconStates[key] = state;
+        // Keep the legacy single-state diagnostics in sync for existing log/tools.
+        gLastGoodIconState = state;
+        gLastGoodIconCount = count;
+    }
     CSLog("icon-layout remembered good state key=%s vehicle-class=%s state=%s count=%lu "
           "entries=%lu",
           key.UTF8String ?: "(nil)",
           vehicleID ? object_getClassName(vehicleID) : "(nil)",
           object_getClassName(state), (unsigned long)count,
-          (unsigned long)gLastGoodIconStates.count);
+          (unsigned long)CSGoodIconStateCount());
 }
 
 static id CSLastGoodIconStateForVehicle(id vehicleID) {
-    return gLastGoodIconStates[CSIconStateVehicleKey(vehicleID)];
+    NSString *key = CSIconStateVehicleKey(vehicleID);
+    @synchronized (CSIconStateLock()) {
+        return gLastGoodIconStates[key];
+    }
 }
 
 static void CSCopyIconStateMetadata(id dst, id src);
@@ -1766,8 +1797,12 @@ static void (*orig_iconLayoutServiceRemoveConnection)(id, SEL, id);
 static void cs_iconLayoutServiceRemoveConnection(id self, SEL _cmd, id connection) {
     CSLog("CarPlay icon-layout service queue remove connection class=%s",
           connection ? object_getClassName(connection) : "(nil)");
-    for (NSString *frame in NSThread.callStackSymbols) CSLog("icon-layout remove caller %s",
-                                                              frame.UTF8String);
+    // Building the stack is the expensive part, so skip it unless it is logged.
+    if (CSVerboseEnabled()) {
+        for (NSString *frame in NSThread.callStackSymbols) {
+            CSLog("icon-layout remove caller %s", frame.UTF8String);
+        }
+    }
     orig_iconLayoutServiceRemoveConnection(self, _cmd, connection);
 }
 
@@ -1815,7 +1850,7 @@ static void cs_iconLayoutSetState(id self, SEL _cmd, id state, id vehicleID) {
               vehicleID ? object_getClassName(vehicleID) : "(nil)",
               fallback ? object_getClassName(fallback) : "(nil)",
               (unsigned long)gLastGoodIconCount,
-              (unsigned long)gLastGoodIconStates.count);
+              (unsigned long)CSGoodIconStateCount());
         if (!fallback) fallback = CSPersistedIconStateForVehicle(state, vehicleID);
         NSUInteger fallbackCount = CSIconStateVisibleCount(fallback);
         if (fallback && fallbackCount > 0) {
@@ -1835,8 +1870,12 @@ static void cs_iconLayoutSetState(id self, SEL _cmd, id state, id vehicleID) {
           state ? object_getClassName(state) : "(nil)");
     CSDescribeIconShape("setState.state", state);
     CSDescribeIconShape("setState.nativePayload", stateToWrite);
-    for (NSString *frame in NSThread.callStackSymbols) CSLog("icon-layout set caller %s",
-                                                              frame.UTF8String);
+    // Building the stack is the expensive part, so skip it unless it is logged.
+    if (CSVerboseEnabled()) {
+        for (NSString *frame in NSThread.callStackSymbols) {
+            CSLog("icon-layout set caller %s", frame.UTF8String);
+        }
+    }
 
     // Do not block DashBoard's writer. The only intervention is the
     // object-preserving, per-vehicle fallback above for its transient empty
@@ -2086,17 +2125,20 @@ static id CSStateWithHiddenDelta(id state, NSSet<NSString *> *disabled,
         if (!iconClass || ![iconClass instancesRespondToSelector:iconInit]) continue;
         id icon = ((id (*)(id, SEL, id))objc_msgSend)([iconClass alloc], iconInit, bid);
         if (!icon) continue;
+        // Place it on the first page, right after the first few icons, so it
+        // is on screen the moment it is enabled. Appending it to the end put it
+        // on a later page, which looked like nothing had happened.
         NSMutableArray *allIcons = [NSMutableArray new];
         if (newPages.count > 0) {
-            id lastPage = newPages.lastObject;
-            id lastIcons = [lastPage respondsToSelector:@selector(icons)]
-                ? ((id (*)(id, SEL))objc_msgSend)(lastPage, @selector(icons)) : nil;
-            if ([lastIcons isKindOfClass:NSArray.class]) [allIcons addObjectsFromArray:lastIcons];
+            id firstPage = newPages.firstObject;
+            id firstIcons = [firstPage respondsToSelector:@selector(icons)]
+                ? ((id (*)(id, SEL))objc_msgSend)(firstPage, @selector(icons)) : nil;
+            if ([firstIcons isKindOfClass:NSArray.class]) [allIcons addObjectsFromArray:firstIcons];
         }
-        [allIcons addObject:icon];
+        [allIcons insertObject:icon atIndex:MIN((NSUInteger)4, allIcons.count)];
         id rebuilt = ((id (*)(id, SEL, id))objc_msgSend)([pageClass alloc], pageInit, allIcons);
         if (!rebuilt) continue;
-        if (newPages.count > 0) [newPages replaceObjectAtIndex:newPages.count - 1 withObject:rebuilt];
+        if (newPages.count > 0) [newPages replaceObjectAtIndex:0 withObject:rebuilt];
         else [newPages addObject:rebuilt];
         changed = YES;
         CSLog("hiddenIcons sync: adding %s (fresh enable)", bid.UTF8String);
@@ -2308,6 +2350,13 @@ static void CSInstallCarPlayApplicationLibraryRefresh(void) {
             refreshScheduled = NO;
             CSTimingLog("reload refresh dispatch begin");
             NSSet *previous = CSPreviousRuntimeEnabledIdentifiers();
+            // Display settings (scale, orientation, fill) post the same change
+            // notification. Only an app being turned on or off needs any of the
+            // dashboard work below, so skip it entirely otherwise.
+            if (previous && [previous isEqualToSet:CSRuntimeEnabledIdentifierSet()]) {
+                CSTimingLog("reload refresh skipped: enabled apps unchanged");
+                return;
+            }
             // The library invalidation forces DashBoard to rebuild its whole
             // roster, which reloads the CarPlay screen. That is only warranted
             // for a FRESH enable (a brand-new dashboard icon). For disables and
@@ -2320,6 +2369,11 @@ static void CSInstallCarPlayApplicationLibraryRefresh(void) {
             // forced rebuild remains only for genuine uninstalls (handled in the
             // uninstall hook), never for a toggle.
             BOOL handledInPlace = CSRefreshDashboardApplicationController(previous);
+            if (!handledInPlace && CSRefreshDashboardHome()) {
+                // iOS 16/17: no in-place controller; the home screen's own
+                // library refresh adds or removes the icon instead.
+                handledInPlace = YES;
+            }
             if (!handledInPlace) {
                 CSLog("reload: in-place dashboard mutation incomplete — no forced "
                       "rebuild; the app lands on the next natural roster query");
@@ -2422,46 +2476,50 @@ static void CSRemoveDashboardApplications(NSArray<NSString *> *identifiers) {
     }
 }
 
+/// Whether LaunchServices still has this app installed. A proxy object comes
+/// back even for an identifier that is not installed, so ask it.
+static BOOL CSApplicationIsInstalled(NSString *identifier) {
+    id proxy = CSApplicationProxyForIdentifier(identifier);
+    if (!proxy) return NO;
+    SEL installedSelector = @selector(isInstalled);
+    SEL placeholderSelector = @selector(isPlaceholder);
+    if (![proxy respondsToSelector:installedSelector]) return YES;
+    if (((BOOL (*)(id, SEL))objc_msgSend)(proxy, installedSelector)) return YES;
+    // An app mid-download or mid-update is a placeholder, not an uninstall.
+    return [proxy respondsToSelector:placeholderSelector] &&
+           ((BOOL (*)(id, SEL))objc_msgSend)(proxy, placeholderSelector);
+}
+
 /// Non-CarPlay apps that Carsurf inserts into the in-memory dashboard do not
 /// necessarily appear in FBSApplicationLibrary's applicationsDidUninstall:
 /// payload. Reconcile the small enabled set against LaunchServices as a
-/// fallback, so those synthetic rows cannot survive an uninstall. This is
-/// deliberately low frequency and only examines the user's enabled IDs.
-static void CSInstallMissingApplicationMonitor(void) {
-    static BOOL installed = NO;
-    static dispatch_source_t timer;
-    if (installed) return;
-    installed = YES;
-
-    if (![NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"] &&
-        ![NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) {
-        return;
-    }
-
-    // Run the reconciliation off the main thread and at low frequency. This
-    // used to be a 2 Hz main-queue timer, which polled LaunchServices for every
-    // enabled app twice a second forever and made CarPlay animations hitch the
-    // longer a session stayed connected. Uninstalls are handled promptly by the
-    // applicationsDidUninstall: hook; this is only a slow fallback for synthetic
-    // non-CarPlay rows that callback can miss, so a background 5 s sweep is
-    // ample. The rare removal that follows a hit is marshalled back to main.
+/// fallback, so those synthetic rows cannot survive an uninstall.
+///
+/// This used to be a repeating 5 s timer in SpringBoard and CarPlay, which
+/// woke both processes all day whether or not a car was connected. It now runs
+/// only when something can have changed: once after startup, on every
+/// preference change, and whenever an app-library change is posted.
+static void CSReconcileMissingApplications(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    static atomic_bool pending;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("com.pavunato.carsurf.reconcile", DISPATCH_QUEUE_SERIAL);
+    });
+    // Coalesce bursts (a slider drag, several notifications at once).
+    if (atomic_exchange(&pending, true)) return;
     BOOL isSpringBoard =
         [NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"];
-    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
-                                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
-    dispatch_source_set_timer(timer,
-                              dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
-                              5 * NSEC_PER_SEC,
-                              NSEC_PER_SEC);
-    dispatch_source_set_event_handler(timer, ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), queue, ^{
+        atomic_store(&pending, false);
         NSArray<NSString *> *enabled = CSConfig.sharedConfig.enabledBundleIdentifiers;
         if (enabled.count == 0) return;
 
         NSMutableArray<NSString *> *missing = [NSMutableArray new];
         for (NSString *identifier in enabled) {
             if (![identifier isKindOfClass:NSString.class] || identifier.length == 0) continue;
-            id proxy = CSApplicationProxyForIdentifier(identifier);
-            if (!proxy && !CSRuntimeApplicationWasUninstalled(identifier)) {
+            if (!CSApplicationIsInstalled(identifier) &&
+                !CSRuntimeApplicationWasUninstalled(identifier)) {
                 [missing addObject:identifier];
             }
         }
@@ -2481,8 +2539,30 @@ static void CSInstallMissingApplicationMonitor(void) {
             });
         }
     });
-    dispatch_resume(timer);
-    CSLog("LaunchServices missing-app monitor installed for %s",
+}
+
+static void CSInstallMissingApplicationMonitor(void) {
+    static BOOL installed = NO;
+    if (installed) return;
+    installed = YES;
+
+    if (![NSProcessInfo.processInfo.processName isEqualToString:@"SpringBoard"] &&
+        ![NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) {
+        return;
+    }
+
+    CSReconcileMissingApplications();
+    int reloadToken = 0;
+    notify_register_dispatch("com.pavunato.carsurf/reload", &reloadToken,
+                             dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^(int t) {
+        CSReconcileMissingApplications();
+    });
+    int libraryToken = 0;
+    notify_register_dispatch("com.pavunato.carsurf/application-library-change", &libraryToken,
+                             dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^(int t) {
+        CSReconcileMissingApplications();
+    });
+    CSLog("LaunchServices missing-app reconciliation installed for %s",
           NSProcessInfo.processInfo.processName.UTF8String);
 }
 
@@ -2507,7 +2587,8 @@ static id cs_allInstalledApplications(id self, SEL _cmd) {
     // roster loop can apply its user-visible/install checks.  The guarded loop
     // below is the only construction path now.
     static BOOL loggedStack = NO;
-    if (!loggedStack && [NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) {
+    if (!loggedStack && CSVerboseEnabled() &&
+        [NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) {
         loggedStack = YES;
         CSLog("FBSApplicationLibrary allInstalledApplications CarPlay caller:");
         for (NSString *frame in NSThread.callStackSymbols) CSLog("    %s", frame.UTF8String);
@@ -2596,7 +2677,12 @@ static id cs_allInstalledApplications(id self, SEL _cmd) {
                           identifier.UTF8String, visibilityReason.UTF8String ?: "unknown");
                     continue;
                 }
-                if (CSAppProxyHasNativeCarPlay(proxy)) {
+                // Ask with CarHub's own answers switched off: for an enabled app
+                // the entitlement hooks report CarPlay support, which made every
+                // newly enabled app look native here and skipped it.
+                __block BOOL nativeCarPlay = NO;
+                CSRunWithSpoofSuppressed(^{ nativeCarPlay = CSAppProxyHasNativeCarPlay(proxy); });
+                if (nativeCarPlay) {
                     CSLog("CarPlay roster skipped enabled %s (native CarPlay entitlement)",
                           identifier.UTF8String);
                     continue;
@@ -2625,9 +2711,8 @@ static id cs_allInstalledApplications(id self, SEL _cmd) {
                 [presentIdentifiers addObject:identifier];
                 @synchronized (gExpandedRosterCacheLock) {
                     gExpandedRosterCache[identifier] = info;
-                    if (!gPinnedRosterInfos) gPinnedRosterInfos = [NSMutableArray new];
-                    [gPinnedRosterInfos addObject:info];
                 }
+                CSPinDashboardObject(info);
                 CSLog("CarPlay FBS roster admitted DBApplicationInfo %s in memory (%lu -> %lu)",
                       identifier.UTF8String, (unsigned long)[result count],
                       (unsigned long)[expanded count]);
@@ -2644,6 +2729,44 @@ static id cs_allInstalledApplications(id self, SEL _cmd) {
     }
     CSTimingLog("FBS roster query end unchanged");
     return result;
+}
+
+
+// --- iOS 16/17 home-screen refresh -----------------------------------------
+// DBApplicationController (used for the in-place update on iOS 18) does not
+// exist before iOS 18. There the CarPlay home screen is DBDashboardHomeViewController,
+// the data source of DBIconModel, and it rebuilds its icons from the application
+// library in -_handleAppLibraryRefresh, the same path CarPlay runs when an app is
+// installed or removed. Keep a weak reference to the live controller so an
+// enable/disable can ask it to refresh.
+static __weak id gDashboardHomeController;
+static id (*orig_iconModelInitWithStore)(id, SEL, id, id);
+
+static id cs_iconModelInitWithStore(id self, SEL _cmd, id store, id dataSource) {
+    id result = orig_iconModelInitWithStore(self, _cmd, store, dataSource);
+    if ([dataSource respondsToSelector:@selector(_handleAppLibraryRefresh)]) {
+        gDashboardHomeController = dataSource;
+        CSLog("CarPlay home screen captured (%s)", object_getClassName(dataSource));
+    }
+    return result;
+}
+
+static void CSInstallDashboardHomeCapture(void) {
+    Class iconModel = CSLookupClass("DBIconModel");
+    if (!iconModel || CSLookupClass("DBApplicationController")) return; // iOS 18 uses the in-place path
+    CSSwizzleInstanceMethod(iconModel, @selector(initWithStore:carApplicationDataSource:),
+                            (IMP)cs_iconModelInitWithStore, (IMP *)&orig_iconModelInitWithStore);
+}
+
+/// Rebuilds the CarPlay home screen's icons from the application library.
+/// Returns NO when the home screen is not available in this process.
+static BOOL CSRefreshDashboardHome(void) {
+    id home = gDashboardHomeController;
+    if (!home) return NO;
+    CSInvalidateCarPlayApplicationLibraries();
+    ((void (*)(id, SEL))objc_msgSend)(home, @selector(_handleAppLibraryRefresh));
+    CSLog("CarPlay home screen refreshed from the application library");
+    return YES;
 }
 
 static void CSInstallApplicationLibraryTrace(void) {
@@ -2667,6 +2790,7 @@ static void CSInstallApplicationLibraryTrace(void) {
     CSRememberInitialRuntimeEnabledIdentifiers();
     CSInstallCarPlayApplicationLibraryRefresh();
     CSInstallMissingApplicationMonitor();
+    CSInstallDashboardHomeCapture();
     CSTimingLog("application-library hook installation end");
 }
 

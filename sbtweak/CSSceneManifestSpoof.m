@@ -5,6 +5,7 @@
 #import "CSLog.h"
 #import "CSRuntime.h"
 #import <objc/message.h>
+#import <os/lock.h>
 #import <objc/runtime.h>
 
 // Runtime CarPlay admission for iOS 16.
@@ -518,6 +519,36 @@ static NSDictionary *CSManifestWithCarPlayRole(id manifest, NSString *bundleID) 
     return result;
 }
 
+/// LaunchServices asks for the manifest very often, so the rewritten copy is
+/// kept per app and reused while the app's own manifest is unchanged. The
+/// result depends only on the bundle and its manifest, never on preferences.
+static NSDictionary *CSCachedManifestWithCarPlayRole(id manifest, NSString *bundleID) {
+    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+    static NSMutableDictionary<NSString *, NSArray *> *cache; // id -> @[source, result]
+    if (bundleID.length == 0) return CSManifestWithCarPlayRole(manifest, bundleID);
+
+    id source = manifest ?: [NSNull null];
+    os_unfair_lock_lock(&lock);
+    NSArray *entry = cache[bundleID];
+    os_unfair_lock_unlock(&lock);
+    if (entry && (entry[0] == source || [entry[0] isEqual:source])) return entry[1];
+
+    NSDictionary *built = CSManifestWithCarPlayRole(manifest, bundleID);
+    if (!built) return nil;
+    NSMutableDictionary *frozen = [built mutableCopy];
+    id configurations = frozen[kSceneConfigurationsKey];
+    if ([configurations isKindOfClass:NSDictionary.class]) {
+        frozen[kSceneConfigurationsKey] = [configurations copy];
+    }
+    NSDictionary *result = [frozen copy];
+
+    os_unfair_lock_lock(&lock);
+    if (!cache) cache = [NSMutableDictionary new];
+    cache[bundleID] = @[ source, result ];
+    os_unfair_lock_unlock(&lock);
+    return result;
+}
+
 static id (*orig_objectForInfoDictionaryKey)(id, SEL, NSString *, Class);
 
 static id cs_objectForInfoDictionaryKey(id self, SEL _cmd, NSString *key, Class expected) {
@@ -538,7 +569,7 @@ static id cs_objectForInfoDictionaryKey(id self, SEL _cmd, NSString *key, Class 
 
         NSString *bundleID = nil;
         if (!CSShouldSpoofProxy(self, &bundleID)) return value;
-        return CSManifestWithCarPlayRole(value, bundleID);
+        return CSCachedManifestWithCarPlayRole(value, bundleID);
     } @catch (id exception) {
         CSLog("info-dictionary spoof suppressed an exception");
         return value;

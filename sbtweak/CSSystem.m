@@ -37,10 +37,11 @@ static BOOL CSIsCarKitDaemon(void) {
     return [NSProcessInfo.processInfo.processName isEqualToString:@"carkitd"];
 }
 
+static BOOL gCarPlayHooksInstalled = NO;
+
 static void CSInstallCarPlayHooks(void) {
-    static BOOL installed = NO;
-    if (installed) return;
-    installed = YES;
+    if (gCarPlayHooksInstalled) return;
+    gCarPlayHooksInstalled = YES;
     CSTimingLog("hook installation begin");
 
     // iOS 16/17 admission: DashBoard's _proxyPassesInclusionFilter asks
@@ -92,6 +93,8 @@ static void CSInstallCarPlayHooks(void) {
 /// Fires for every image the process maps. CarPlaySupport is loaded lazily, well
 /// after the tweak is injected, so this is where the hooks actually go in.
 static void CSImageLoaded(const struct mach_header *header) {
+    // Runs for every library the process loads for the rest of its life.
+    if (gCarPlayHooksInstalled) return;
     // CarKit on iOS 18, CarPlaySupport on older releases. Either arriving is the
     // cue to install.
     if (!objc_getClass("CRCarPlayAppPolicyEvaluator") && !objc_getClass("CARApplication") &&
@@ -100,17 +103,58 @@ static void CSImageLoaded(const struct mach_header *header) {
     CSInstallCarPlayHooks();
 }
 
+#pragma mark - Crash-loop protection
+
+// If SpringBoard or CarPlay keeps dying shortly after it starts, CarHub turns
+// itself off before it loads again, so a bad interaction can never trap the
+// phone in a respring loop or Safe Mode. A start counts as unstable when the
+// previous start of the same process was less than kUnstableWindow ago and
+// never reached kStableAfter seconds of uptime. kTripCount unstable starts in a
+// row trip the switch. Settings explains what happened and can turn CarHub back on.
+static const NSTimeInterval kUnstableWindow = 45.0;
+static const NSTimeInterval kStableAfter = 30.0;
+static const NSInteger kTripCount = 3;
+
+static NSString *const kKillSwitch = @"/var/mobile/Library/Preferences/.carsurf-disable";
+static NSString *const kSafeModeNote = @"/var/mobile/Library/Preferences/.carhub-safemode";
+
+static BOOL CSCrashLoopTripped(void) {
+    NSString *process = NSProcessInfo.processInfo.processName;
+    if (![process isEqualToString:@"SpringBoard"] && ![process isEqualToString:@"CarPlay"]) return NO;
+
+    NSString *statePath = [NSString stringWithFormat:@"/var/mobile/Library/Preferences/.carhub-starts-%@.plist",
+                                                     process];
+    NSDictionary *state = [NSDictionary dictionaryWithContentsOfFile:statePath];
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    NSTimeInterval lastStart = [state[@"lastStart"] doubleValue];
+    BOOL lastWasStable = [state[@"stable"] boolValue];
+    NSInteger unstable = [state[@"unstable"] integerValue];
+
+    unstable = (!lastWasStable && lastStart > 0 && now - lastStart < kUnstableWindow) ? unstable + 1 : 0;
+    [@{ @"lastStart" : @(now), @"stable" : @NO, @"unstable" : @(unstable) } writeToFile:statePath atomically:YES];
+
+    // Surviving long enough clears the streak.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kStableAfter * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [@{ @"lastStart" : @(now), @"stable" : @YES, @"unstable" : @0 } writeToFile:statePath atomically:YES];
+    });
+
+    if (unstable + 1 < kTripCount) return NO;
+    [NSFileManager.defaultManager createFileAtPath:kKillSwitch contents:nil attributes:nil];
+    NSString *note = [NSString stringWithFormat:@"%@ restarted %ld times in a row shortly after starting.",
+                                                process, (long)(unstable + 1)];
+    [note writeToFile:kSafeModeNote atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [@{ @"lastStart" : @(now), @"stable" : @NO, @"unstable" : @0 } writeToFile:statePath atomically:YES];
+    CSLogImpl("system", "crash-loop protection: %s — CarHub turned itself off", note.UTF8String);
+    return YES;
+}
+
 __attribute__((constructor))
 static void CSSystemInit(void) {
     @autoreleasepool {
+        // Before CSConfig loads: the kill switch written here keeps every hook out.
+        if (CSCrashLoopTripped()) return;
         CSConfig *config = CSConfig.sharedConfig;
-
-        // LaunchServices has the authoritative installed-app roster in
-        // SpringBoard. Prune entries left behind by an uninstall before any
-        // CarPlay roster admission or relay mirroring reads the config.
-        if (CSIsSpringBoard()) {
-            [config pruneMissingApplications];
-        }
 
         CSTimingLog("system init begin process=%s enabled=%d allowlisted=%lu",
                 NSProcessInfo.processInfo.processName.UTF8String,
@@ -127,6 +171,14 @@ static void CSSystemInit(void) {
 
         if (CSIsSpringBoard()) {
             CSStartRelay();
+            // Drop preference entries for apps uninstalled while SpringBoard
+            // was not running. Listing every installed app is slow, so it runs
+            // once, in the background, after startup has settled. The roster
+            // code skips apps LaunchServices no longer knows in the meantime.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)),
+                           dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [CSConfig.sharedConfig pruneMissingApplications];
+            });
         }
 
         // Self-gated to the CarPlay host. Must go in before DashBoard builds
