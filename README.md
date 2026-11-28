@@ -69,7 +69,9 @@ CarHub replaces CarSurf (`com.pavunato.carsurf`) when installed and keeps its se
 
 ## Install
 
-Build with [Theos](https://theos.dev) and an iOS 16.5 or newer SDK:
+Download the latest `.deb` from [Releases](https://github.com/DrAhmedHesham/CarHub/releases/latest), open it in Sileo, Zebra or Filza, and respring.
+
+Or build it yourself with [Theos](https://theos.dev) and an iOS 16.5 or newer SDK:
 
 ```sh
 export THEOS=~/theos
