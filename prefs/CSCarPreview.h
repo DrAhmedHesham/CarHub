@@ -11,6 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) CSLayoutMode layoutMode;
 @property (nonatomic) CSIdiomMode idiomMode;
 @property (nonatomic) CGFloat scale;
+/// Whether the app can rotate; with Auto orientation it picks Wide or Tall.
+@property (nonatomic) BOOL landscapeApp;
 @end
 
 /// One cell holding the preview and the three display controls. Reads and

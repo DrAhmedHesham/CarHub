@@ -569,7 +569,7 @@ static UIEdgeInsets CSConfigureTransplantWindow(UIWindow *window,
                                                 autoHorizontal, &sceneSafeArea,
                                                 outPortrait);
 
-    CGFloat scale = options.scale > 0.01 ? options.scale : 1.0;
+    CGFloat scale = CSEffectiveScale(options, usableFrame.size);
     window.frame = usableFrame;
     window.bounds = CGRectMake(0, 0, usableFrame.size.width / scale,
                                usableFrame.size.height / scale);
@@ -625,11 +625,20 @@ BOOL CSAppIsSingleWindowOnly(void) {
             }
         }
 
-        singleWindow = phoneConfigurations == 0;
-        CSVLog("scene manifest %s, %lu non-template configuration(s) -> %s mode",
+        // A scene configuration alone does not mean the app can run a second
+        // window: most iPhone apps adopted the scene life cycle without ever
+        // setting UIApplicationSupportsMultipleScenes. Those apps build exactly
+        // one UI and never fill a second scene, which left the car empty (seen
+        // with YouTube on iOS 17, where the runtime manifest class this used to
+        // consult no longer exists). Only an app that declares multiple-scene
+        // support gets independent scene mode; everything else is transplanted.
+        BOOL multipleScenes = [manifest isKindOfClass:NSDictionary.class] &&
+                              [manifest[@"UIApplicationSupportsMultipleScenes"] boolValue];
+        singleWindow = phoneConfigurations == 0 || !multipleScenes;
+        CSVLog("scene manifest %s, %lu non-template configuration(s), multiple scenes=%d -> %s mode",
                  [configurations isKindOfClass:NSDictionary.class] ? "present"
                                                                    : "absent/empty",
-                 (unsigned long)phoneConfigurations,
+                 (unsigned long)phoneConfigurations, multipleScenes,
                  singleWindow ? "transplant" : "independent scene");
     });
     return singleWindow;

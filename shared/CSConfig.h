@@ -47,6 +47,8 @@ static const CGFloat kCSMaxScale = 2.0;
 @property (nonatomic, readonly) CSBridgeMode mode;
 /// Render scale applied to the car scene, kCSMinScale–kCSMaxScale. 1.0 = native.
 @property (nonatomic, readonly) CGFloat scale;
+/// YES when no scale was chosen: it is then fitted to the car screen.
+@property (nonatomic, readonly) BOOL scaleIsAuto;
 /// Auto, iPhone, or iPad interface family reported to the app.
 @property (nonatomic, readonly) CSIdiomMode idiomMode;
 /// Auto, horizontal, or centered 9:16 vertical viewport.

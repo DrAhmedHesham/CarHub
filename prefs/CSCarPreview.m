@@ -3,7 +3,11 @@
 #import <CoreText/SFNTLayoutTypes.h>
 
 NSString *const CSPreviewScopeKey = @"carhubScope";
-const CGFloat CSCarPreviewCellHeight = 456.0;
+const CGFloat CSCarPreviewCellHeight = 380.0;
+
+/// Car screens are typically 230-270 points tall; Auto scale is previewed for a
+/// 250 point screen (the car itself computes it from its real height).
+static const CGFloat kPreviewAutoScale = 250.0 / 320.0;
 
 static const CGFloat kPreviewHeight = 176.0;
 
@@ -18,6 +22,7 @@ static const CGFloat kPreviewHeight = 176.0;
         _scale = 1.0;
         _layoutMode = CSLayoutModeHorizontal;
         _idiomMode = CSIdiomModePhone;
+        _landscapeApp = YES;
         self.isAccessibilityElement = YES;
         self.accessibilityLabel = @"Car display preview";
     }
@@ -77,7 +82,8 @@ static void CSFillRounded(CGRect rect, CGFloat radius, UIColor *color) {
                                CGRectGetMaxX(screen) - CGRectGetMaxX(sidebar), screen.size.height);
     // Auto follows the app's own orientation; phone apps are portrait, so it
     // lands on the tall column for nearly all of them.
-    BOOL tall = self.layoutMode != CSLayoutModeHorizontal;
+    BOOL tall = self.layoutMode == CSLayoutModeVertical ||
+                (self.layoutMode == CSLayoutModeAuto && !self.landscapeApp);
     CGRect viewport = usable;
     if (tall) {
         CGFloat width = usable.size.height * (9.0 / 16.0);
@@ -163,23 +169,22 @@ void CSPresentDisplayPresets(UIViewController *controller, NSString *scope, UIVi
                              void (^applied)(void)) {
     UIAlertController *sheet =
         [UIAlertController alertControllerWithTitle:@"Presets"
-                                             message:@"Sets orientation, interface and scale in one tap."
+                                             message:@"Sets orientation and scale in one tap."
                                       preferredStyle:UIAlertControllerStyleActionSheet];
+    // NSNull clears a value, which brings back Auto.
     NSArray<NSArray *> *presets = @[
-        @[ @"Full Screen  ·  Wide, 1.00×", @(CSLayoutModeHorizontal), @(CSIdiomModePhone), @1.0 ],
-        @[ @"Like the Phone  ·  Tall, 1.00×", @(CSLayoutModeVertical), @(CSIdiomModePhone), @1.0 ],
-        @[ @"Large Controls  ·  Wide, 1.25×", @(CSLayoutModeHorizontal), @(CSIdiomModePhone), @1.25 ],
-        @[ @"More Content  ·  Wide, iPad, 0.85×", @(CSLayoutModeHorizontal), @(CSIdiomModePad), @0.85 ],
+        @[ @"Automatic  \u00b7  fits your car", NSNull.null, NSNull.null ],
+        @[ @"Full Screen  \u00b7  Wide, Auto scale", @(CSLayoutModeHorizontal), NSNull.null ],
+        @[ @"Like the Phone  \u00b7  Tall", @(CSLayoutModeVertical), NSNull.null ],
+        @[ @"Larger Controls  \u00b7  Wide, 1.00\u00d7", @(CSLayoutModeHorizontal), @1.0 ],
+        @[ @"More Content  \u00b7  Wide, 0.70\u00d7", @(CSLayoutModeHorizontal), @0.7 ],
     ];
     for (NSArray *preset in presets) {
         [sheet addAction:[UIAlertAction actionWithTitle:preset[0]
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
-            [CSPrefsStore.sharedStore setDisplayValues:@{
-                @"layoutMode" : preset[1],
-                @"idiomMode" : preset[2],
-                @"scale" : preset[3],
-            } scope:scope];
+            [CSPrefsStore.sharedStore setDisplayValues:@{ @"layoutMode" : preset[1], @"scale" : preset[2] }
+                                                 scope:scope];
             if (applied) applied();
         }]];
     }
@@ -210,7 +215,7 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     CSCarPreviewView *_preview;
     UILabel *_summary;
     UISegmentedControl *_orientation;
-    UISegmentedControl *_interface;
+    BOOL _scaleAuto;
     UISlider *_slider;
     UILabel *_scaleValue;
     UIButton *_scaleReset;
@@ -231,13 +236,10 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     // Wide fills the car screen; Tall is a phone-shaped 9:16 column for apps
     // that only work upright. (Auto existed too, but for a phone app it always
     // meant Tall, so it is shown and saved as Tall.)
-    _orientation = [[UISegmentedControl alloc] initWithItems:@[ @"Wide", @"Tall" ]];
+    _orientation = [[UISegmentedControl alloc] initWithItems:@[ @"Auto", @"Wide", @"Tall" ]];
     _orientation.accessibilityLabel = @"Orientation";
     [_orientation addTarget:self action:@selector(orientationChanged:) forControlEvents:UIControlEventValueChanged];
 
-    _interface = [[UISegmentedControl alloc] initWithItems:@[ @"Auto", @"iPhone", @"iPad" ]];
-    _interface.accessibilityLabel = @"Interface";
-    [_interface addTarget:self action:@selector(interfaceChanged:) forControlEvents:UIControlEventValueChanged];
 
     _slider = [[UISlider alloc] initWithFrame:CGRectZero];
     _slider.minimumValue = kCSMinScale;
@@ -257,7 +259,7 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
 
     // Back to 1.00x in one tap (or a double tap on the slider).
     UIButtonConfiguration *reset = UIButtonConfiguration.grayButtonConfiguration;
-    reset.title = @"1.00\u00D7";
+    reset.title = @"Auto";
     reset.image = [UIImage systemImageNamed:@"arrow.counterclockwise"
                           withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10
                                                                                           weight:UIImageSymbolWeightSemibold]];
@@ -265,7 +267,7 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     reset.buttonSize = UIButtonConfigurationSizeMini;
     reset.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
     _scaleReset = [UIButton buttonWithConfiguration:reset primaryAction:nil];
-    _scaleReset.accessibilityLabel = @"Reset scale to 1.0";
+    _scaleReset.accessibilityLabel = @"Set scale back to Auto";
     [_scaleReset addTarget:self action:@selector(resetScale) forControlEvents:UIControlEventPrimaryActionTriggered];
     UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(resetScale)];
     doubleTap.numberOfTapsRequired = 2;
@@ -277,11 +279,10 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     _scaleValue.textAlignment = NSTextAlignmentRight;
 
     UILabel *orientationLabel = [self rowLabel:@"Orientation"];
-    UILabel *interfaceLabel = [self rowLabel:@"Interface"];
     UILabel *scaleLabel = [self rowLabel:@"Scale"];
 
-    for (UIView *view in @[ _preview, _summary, orientationLabel, _orientation, interfaceLabel,
-                            _interface, scaleLabel, _scaleValue, _scaleReset, _slider ]) {
+    for (UIView *view in @[ _preview, _summary, orientationLabel, _orientation,
+                            scaleLabel, _scaleValue, _scaleReset, _slider ]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:view];
     }
@@ -305,14 +306,7 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
         [_orientation.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
         [_orientation.heightAnchor constraintEqualToConstant:32],
 
-        [interfaceLabel.topAnchor constraintEqualToAnchor:_orientation.bottomAnchor constant:16],
-        [interfaceLabel.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
-        [_interface.topAnchor constraintEqualToAnchor:interfaceLabel.bottomAnchor constant:8],
-        [_interface.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
-        [_interface.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
-        [_interface.heightAnchor constraintEqualToConstant:32],
-
-        [scaleLabel.topAnchor constraintEqualToAnchor:_interface.bottomAnchor constant:16],
+        [scaleLabel.topAnchor constraintEqualToAnchor:_orientation.bottomAnchor constant:16],
         [scaleLabel.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
         [_scaleValue.firstBaselineAnchor constraintEqualToAnchor:scaleLabel.firstBaselineAnchor],
         [_scaleReset.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
@@ -388,26 +382,41 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     }
 }
 
+/// Whether the app declares a landscape orientation, read from its Info.plist.
+static BOOL CSBundleSupportsLandscape(NSString *bundleID) {
+    if (bundleID.length == 0 || [bundleID isEqualToString:@"defaults"]) return YES;
+    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
+    id proxy = [proxyClass respondsToSelector:@selector(applicationProxyForIdentifier:)]
+        ? [proxyClass performSelector:@selector(applicationProxyForIdentifier:) withObject:bundleID] : nil;
+    NSURL *url = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy performSelector:@selector(bundleURL)] : nil;
+    NSDictionary *info = url ? [NSDictionary dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Info.plist"]] : nil;
+    NSArray *orientations = info[@"UISupportedInterfaceOrientations~iphone"] ?: info[@"UISupportedInterfaceOrientations"];
+    if (![orientations isKindOfClass:NSArray.class] || orientations.count == 0) return YES;
+    for (NSString *orientation in orientations) {
+        if ([orientation isKindOfClass:NSString.class] && [orientation containsString:@"Landscape"]) return YES;
+    }
+    return NO;
+}
+
 - (void)reloadFromStore {
-    NSInteger layout = [[self valueForKey:@"layoutMode" fallback:@(CSLayoutModeHorizontal)] integerValue];
-    NSInteger idiom = [[self valueForKey:@"idiomMode" fallback:@(CSIdiomModePhone)] integerValue];
-    double scale = [[self valueForKey:@"scale" fallback:@(1.0)] doubleValue];
-    if (layout < 0 || layout > 2) layout = CSLayoutModeHorizontal;
-    if (idiom < 0 || idiom > 2) idiom = CSIdiomModePhone;
+    NSInteger layout = [[self valueForKey:@"layoutMode" fallback:@(CSLayoutModeAuto)] integerValue];
+    if (layout < 0 || layout > 2) layout = CSLayoutModeAuto;
+    id storedScale = [self valueForKey:@"scale" fallback:nil];
+    _scaleAuto = storedScale == nil;
+    double scale = _scaleAuto ? kPreviewAutoScale : [storedScale doubleValue];
     if (!isfinite(scale) || scale <= 0) scale = 1.0;
     scale = MIN(MAX(scale, kCSMinScale), kCSMaxScale);
 
-    _orientation.selectedSegmentIndex = layout == CSLayoutModeHorizontal ? 0 : 1;
-    _interface.selectedSegmentIndex = idiom;
+    _orientation.selectedSegmentIndex = layout;
     _slider.value = scale;
+    _preview.landscapeApp = CSBundleSupportsLandscape(self.scope);
     _preview.layoutMode = layout;
-    _preview.idiomMode = idiom;
     _preview.scale = scale;
     [self updateLabels];
 }
 
 - (void)resetScale {
-    // Reset means "no override": an app follows the default again (1.00x).
+    // Back to Auto: no saved scale, so the car fits it to its own screen.
     if (self.isDefaults) {
         [CSPrefsStore.sharedStore setDefaultValue:nil forKey:@"scale"];
     } else {
@@ -417,29 +426,29 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
 }
 
 - (void)updateLabels {
-    _scaleValue.text = [NSString stringWithFormat:@"%.2f×", _preview.scale];
-    _scaleReset.hidden = fabs(_preview.scale - 1.0) < 0.005;
-    NSString *shape = _preview.layoutMode == CSLayoutModeHorizontal ? @"Wide" : @"Tall 9:16";
-    NSString *ui = @[ @"App decides layout", @"iPhone layout", @"iPad layout" ][_preview.idiomMode];
-    _summary.text = [NSString stringWithFormat:@"%@  ·  %@  ·  %.2f×", shape, ui, _preview.scale];
+    _scaleValue.text = _scaleAuto ? @"Auto" : [NSString stringWithFormat:@"%.2f\u00d7", _preview.scale];
+    _scaleReset.hidden = _scaleAuto;
+    BOOL tall = _preview.layoutMode == CSLayoutModeVertical ||
+                (_preview.layoutMode == CSLayoutModeAuto && !_preview.landscapeApp);
+    NSString *shape = tall ? @"Tall 9:16" : @"Wide";
+    if (_preview.layoutMode == CSLayoutModeAuto) shape = [@"Auto: " stringByAppendingString:shape];
+    NSString *scale = _scaleAuto ? @"scale fitted to your car"
+                                 : [NSString stringWithFormat:@"%.2f\u00d7", _preview.scale];
+    _summary.text = [NSString stringWithFormat:@"%@  \u00b7  %@", shape, scale];
 }
 
 #pragma mark Actions
 
 - (void)orientationChanged:(UISegmentedControl *)control {
-    CSLayoutMode mode = control.selectedSegmentIndex == 0 ? CSLayoutModeHorizontal : CSLayoutModeVertical;
+    CSLayoutMode mode = (CSLayoutMode)control.selectedSegmentIndex; // Auto, Wide, Tall
     _preview.layoutMode = mode;
     [self updateLabels];
-    [self storeValue:@(mode) forKey:@"layoutMode"];
-}
-
-- (void)interfaceChanged:(UISegmentedControl *)control {
-    _preview.idiomMode = control.selectedSegmentIndex;
-    [self updateLabels];
-    [self storeValue:@(control.selectedSegmentIndex) forKey:@"idiomMode"];
+    // Auto is the default: store nothing for it.
+    [self storeValue:mode == CSLayoutModeAuto ? nil : @(mode) forKey:@"layoutMode"];
 }
 
 - (void)sliderMoved:(UISlider *)slider {
+    _scaleAuto = NO;
     _preview.scale = round(slider.value * 100.0) / 100.0;
     [self updateLabels];
     // VoiceOver adjustments and other programmatic changes have no touch-up.

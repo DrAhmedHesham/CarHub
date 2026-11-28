@@ -291,9 +291,12 @@ CGRect CSCarViewportForWindow(UIWindow *window, UIWindowScene *scene,
         usableFrame = sceneBounds;
     }
 
+    // Auto: apps that can rotate get the whole width; portrait-only apps get a
+    // phone-shaped column instead of being stretched into a shape they never
+    // lay out for.
     BOOL portrait = options.layoutMode == CSLayoutModeVertical ||
                     (options.layoutMode == CSLayoutModeAuto && !autoHorizontal &&
-                     sourceSize.height > sourceSize.width);
+                     !CSAppSupportsLandscape());
 
     // A physically portrait head unit already *is* a vertical viewport, so fill
     // what the car gave us. Only a landscape display needs a 9:16 column carved
@@ -360,9 +363,39 @@ void CSNeutralizeResidualSafeArea(UIWindow *window) {
 
 #pragma mark - Scale
 
-void CSApplyScaleToCarScene(UIWindowScene *scene, CSAppOptions *options) {
-    CGFloat scale = options.scale > 0.01 ? options.scale : 1.0;
+/// Phone apps lay out for a landscape height of roughly 320 points or more; car
+/// screens are often only 230-270. Auto scale gives the app that much canvas
+/// (drawn proportionally smaller) and never enlarges past 1.0.
+static const CGFloat kCSAutoCanvasHeight = 320.0;
 
+CGFloat CSEffectiveScale(CSAppOptions *options, CGSize viewport) {
+    if (!options.scaleIsAuto) return options.scale > 0.01 ? options.scale : 1.0;
+    if (viewport.height < 1.0) return 1.0;
+    return MIN(1.0, MAX(0.6, viewport.height / kCSAutoCanvasHeight));
+}
+
+BOOL CSAppSupportsLandscape(void) {
+    static BOOL landscape;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+        NSArray *orientations = info[@"UISupportedInterfaceOrientations~iphone"] ?: info[@"UISupportedInterfaceOrientations"];
+        if (![orientations isKindOfClass:NSArray.class] || orientations.count == 0) {
+            landscape = YES; // nothing declared: iPhone apps get both orientations
+            return;
+        }
+        for (NSString *orientation in orientations) {
+            if ([orientation isKindOfClass:NSString.class] && [orientation containsString:@"Landscape"]) {
+                landscape = YES;
+                return;
+            }
+        }
+        landscape = NO;
+    });
+    return landscape;
+}
+
+void CSApplyScaleToCarScene(UIWindowScene *scene, CSAppOptions *options) {
     for (UIWindow *window in scene.windows) {
         CGRect sceneBounds = scene.coordinateSpace.bounds;
         if (sceneBounds.size.width <= 0 || sceneBounds.size.height <= 0) continue;
@@ -373,6 +406,7 @@ void CSApplyScaleToCarScene(UIWindowScene *scene, CSAppOptions *options) {
         CGRect visibleFrame = CSCarViewportForWindow(window, scene, options,
                                                      originalSize, NO,
                                                      &safeArea, &portrait);
+        CGFloat scale = CSEffectiveScale(options, visibleFrame.size);
 
         // Grow the window's logical size by 1/scale and shrink it visually by
         // scale: the app lays out for a larger canvas, and the result is

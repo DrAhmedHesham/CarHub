@@ -169,12 +169,16 @@ static struct timespec CSPrefsModified(void) {
 - (void)setDisplayValues:(NSDictionary<NSString *, id> *)values scope:(NSString *)scope {
     [self syncFromDisk];
     if (values.count == 0 || scope.length == 0) return;
+    // NSNull removes a value (back to Auto).
     if ([scope isEqualToString:@"defaults"]) {
         NSMutableDictionary *defaults = [self mutableSectionForKey:@"defaults"];
-        [defaults addEntriesFromDictionary:values];
+        [values enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
+            if (value == NSNull.null) [defaults removeObjectForKey:key];
+            else defaults[key] = value;
+        }];
     } else {
         [values enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
-            [self applyValue:value key:key forApp:scope];
+            [self applyValue:value == NSNull.null ? nil : value key:key forApp:scope];
         }];
     }
     [self flush];

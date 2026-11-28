@@ -77,6 +77,11 @@ void CSNeutralizeResidualSafeArea(UIWindow *window);
 
 /// Applies the per-app render scale to a freshly connected car scene.
 void CSApplyScaleToCarScene(UIWindowScene *scene, CSAppOptions *options);
+/// The scale to use for a viewport: the chosen one, or with Auto, one that gives
+/// the app at least kCSAutoCanvasHeight points of height so phone layouts fit.
+CGFloat CSEffectiveScale(CSAppOptions *options, CGSize viewport);
+/// YES when the app declares a landscape orientation (Auto picks Wide then).
+BOOL CSAppSupportsLandscape(void);
 
 #pragma mark - Mirror mode (legacy single-window apps)
 

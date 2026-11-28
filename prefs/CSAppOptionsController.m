@@ -44,9 +44,9 @@
     NSMutableArray<PSSpecifier *> *result = [NSMutableArray new];
 
     PSSpecifier *display = [PSSpecifier groupSpecifierWithName:@"Car Display"];
-    [display setProperty:@"Wide fills the car screen. Tall is a phone-shaped column for apps that "
-                         @"only work upright. Scale below 1.0 fits more on screen; above 1.0 makes "
-                         @"controls bigger."
+    [display setProperty:@"Auto picks Wide for apps that rotate and Tall for apps that only work "
+                         @"upright, and fits the scale to your car's screen. Change either only if "
+                         @"an app looks wrong."
                   forKey:@"footerText"];
     [result addObject:display];
     PSSpecifier *preview = [PSSpecifier preferenceSpecifierNamed:@"Car Display"
@@ -126,7 +126,7 @@
 - (void)confirmReset {
     UIAlertController *sheet = [UIAlertController
         alertControllerWithTitle:nil
-                         message:@"Orientation, interface, scale, Fill Screen and Video Delay go back to the defaults."
+                         message:@"Orientation and scale go back to Auto, and Fill Screen and Video Delay turn off."
                   preferredStyle:UIAlertControllerStyleActionSheet];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Reset All Display Settings"
                                               style:UIAlertActionStyleDestructive

@@ -85,10 +85,46 @@ static UIUserInterfaceIdiom cs_deviceUserInterfaceIdiom(id self, SEL _cmd) {
     return forced;
 }
 
+#pragma mark - Haptics
+
+// Taps on the car screen are delivered to the app as ordinary touches, so its
+// haptic feedback fired on the iPhone in the driver's pocket or mount. Stock
+// CarPlay apps never buzz the phone; while the app is on the car, neither does
+// a bridged one.
+static void (*orig_impact)(id, SEL);
+static void (*orig_impactIntensity)(id, SEL, CGFloat);
+static void (*orig_selection)(id, SEL);
+static void (*orig_notification)(id, SEL, NSInteger);
+
+static void cs_impact(id self, SEL _cmd) {
+    if (!CSIsBridgingForCar()) orig_impact(self, _cmd);
+}
+static void cs_impactIntensity(id self, SEL _cmd, CGFloat intensity) {
+    if (!CSIsBridgingForCar()) orig_impactIntensity(self, _cmd, intensity);
+}
+static void cs_selection(id self, SEL _cmd) {
+    if (!CSIsBridgingForCar()) orig_selection(self, _cmd);
+}
+static void cs_notification(id self, SEL _cmd, NSInteger type) {
+    if (!CSIsBridgingForCar()) orig_notification(self, _cmd, type);
+}
+
+static void CSInstallHapticMute(void) {
+    CSSwizzleInstanceMethod(CSLookupClass("UIImpactFeedbackGenerator"), @selector(impactOccurred),
+                            (IMP)cs_impact, (IMP *)&orig_impact);
+    CSSwizzleInstanceMethod(CSLookupClass("UIImpactFeedbackGenerator"), @selector(impactOccurredWithIntensity:),
+                            (IMP)cs_impactIntensity, (IMP *)&orig_impactIntensity);
+    CSSwizzleInstanceMethod(CSLookupClass("UISelectionFeedbackGenerator"), @selector(selectionChanged),
+                            (IMP)cs_selection, (IMP *)&orig_selection);
+    CSSwizzleInstanceMethod(CSLookupClass("UINotificationFeedbackGenerator"), @selector(notificationOccurred:),
+                            (IMP)cs_notification, (IMP *)&orig_notification);
+}
+
 #pragma mark - Install
 
 void CSInstallTraitOverrides(void) {
     CSTraitsRefresh();
+    CSInstallHapticMute();
     // Installed whatever the current mode, so changing Interface in Settings
     // takes effect without relaunching. Each query costs two atomic loads.
     BOOL traitIdiom = CSSwizzleInstanceMethod(UITraitCollection.class,

@@ -7,7 +7,7 @@
 <p align="center"><b>Every app, on CarPlay.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.1-30d158?style=flat-square" alt="version 1.0.1">
+  <img src="https://img.shields.io/badge/version-1.0.2-30d158?style=flat-square" alt="version 1.0.2">
   <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
   <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
   <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
@@ -42,7 +42,7 @@
 | **Any app, full screen** | Pick an app and it shows up on the CarPlay home screen with its real interface. Touch, keyboard, video and menus all work. |
 | **Instant** | Turn an app on or off and its icon appears or disappears on the car right away, on the first page. No respring, no reconnect. |
 | **Phone and car hand-off** | Open the app on your iPhone and it moves there; the car shows a card to bring it back. Leave it on the phone and it returns to the car. |
-| **Made for wide screens** | Wide or Tall layout, iPhone or iPad interface and scale from 0.1 to 2x, with a live preview of your car screen. Changes show on the car as you make them. |
+| **Fits any car** | Auto orientation and scale adapt to each car's screen and each app, with Wide, Tall and manual scale when you want them and a live preview. Changes show on the car as you make them. |
 | **Fill Screen for video** | Zoom video to cover the whole car display instead of sitting between black bars. |
 | **Video Delay** | Many cars play sound later than the picture. A slider on each app's page lines them up again. |
 | **Stable by design** | Crash-loop protection switches CarHub off if CarPlay keeps restarting, and the app itself is never modified. |
@@ -54,7 +54,7 @@
 
 **Apps.** Every app as an icon grid, your car apps first. Tap an app to add it; tap an app that is on your car to customize it. Search finds any app, and adding a video app offers a one-tap video setup.
 
-**Customize.** A live preview of your car screen with Wide/Tall, Interface and Scale (one tap back to 1.00×), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
+**Customize.** A live preview of your car screen with Orientation and Scale (Auto by default), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
 
 ## Requirements
 
@@ -134,6 +134,13 @@ Switching CarHub back on in Settings removes that file.
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
 ## Changelog
+
+### 1.0.2
+
+- Adapts to every car: Orientation and Scale default to **Auto**. Auto picks Wide for apps that rotate and Tall for portrait-only apps, and fits the scale to the car screen's real height.
+- Apps are always shown with their iPhone interface; the Interface option is gone (CarPlay and iPad interfaces broke many layouts).
+- Apps that use scenes but only one window, like recent YouTube versions, are moved to the car instead of waiting for a second window that never comes. This fixes YouTube not opening on iOS 17.
+- An app's haptic feedback no longer vibrates the iPhone while the app is on the car.
 
 ### 1.0.1
 

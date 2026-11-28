@@ -26,35 +26,29 @@ static NSString *const kKillSwitchPath =
                     ? (CSBridgeMode)mode
                     : CSBridgeModeAuto;
 
+        // Unset means Auto: the car code sizes it to the screen (CSEffectiveScale).
+        _scaleIsAuto = dict[@"scale"] == nil;
         CGFloat scale = dict[@"scale"] ? [dict[@"scale"] doubleValue] : 1.0;
         if (!isfinite(scale)) scale = 1.0;
         _scale = MIN(MAX(scale, kCSMinScale), kCSMaxScale);
 
-        // iPhone spoofing helps far more apps than it hurts, so it remains the
-        // default. Read the former boolean when upgrading an existing plist.
-        if (dict[@"idiomMode"]) {
-            NSInteger idiomMode = [dict[@"idiomMode"] integerValue];
-            _idiomMode = (idiomMode >= CSIdiomModeAuto &&
-                          idiomMode <= CSIdiomModePad)
-                             ? (CSIdiomMode)idiomMode
-                             : CSIdiomModePhone;
-        } else if (dict[@"forceIdiomPhone"]) {
-            _idiomMode = [dict[@"forceIdiomPhone"] boolValue]
-                             ? CSIdiomModePhone : CSIdiomModeAuto;
-        } else {
-            _idiomMode = CSIdiomModePhone;
-        }
+        // Apps on the car are always told they run on an iPhone. Leaving the
+        // real CarPlay idiom made many draw nothing, and an iPad idiom on a car
+        // screen a few hundred points tall made layouts fall apart, so the
+        // per-app choice is gone and any saved value is ignored.
+        _idiomMode = CSIdiomModePhone;
         if (dict[@"layoutMode"]) {
             NSInteger layoutMode = [dict[@"layoutMode"] integerValue];
             _layoutMode = (layoutMode >= CSLayoutModeAuto &&
                            layoutMode <= CSLayoutModeVertical)
                               ? (CSLayoutMode)layoutMode
-                              : CSLayoutModeHorizontal;
-        } else {
+                              : CSLayoutModeAuto;
+        } else if ([dict[@"portraitLayout"] boolValue]) {
             // Compatibility with the short-lived boolean Vertical option.
-            _layoutMode = [dict[@"portraitLayout"] boolValue]
-                              ? CSLayoutModeVertical
-                              : CSLayoutModeHorizontal;
+            _layoutMode = CSLayoutModeVertical;
+        } else {
+            // Unset: Auto picks Wide or Tall from the orientations the app supports.
+            _layoutMode = CSLayoutModeAuto;
         }
         _allowIndependentRotation = [dict[@"allowIndependentRotation"] boolValue];
         _videoFill = [dict[@"videoFill"] boolValue];

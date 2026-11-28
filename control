@@ -1,6 +1,6 @@
 Package: com.drahmedhesham.carhub
 Name: CarHub
-Version: 1.0.1
+Version: 1.0.2
 Architecture: iphoneos-arm64
 Description: Every app, on CarPlay. Run any installed app on your car's display with its full interface.
 Depends: firmware (>= 15.0), mobilesubstrate, preferenceloader

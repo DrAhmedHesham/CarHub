@@ -429,8 +429,7 @@ static BOOL CSIsVideoApp(LSApplicationProxy *proxy) {
     [alert addAction:[UIAlertAction actionWithTitle:@"Use Video Setup" style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
         [store setDisplayValues:@{ @"layoutMode" : @(CSLayoutModeHorizontal),
-                                   @"idiomMode" : @(CSIdiomModePhone),
-                                   @"scale" : @1.0,
+                                   @"scale" : NSNull.null,
                                    @"videoFill" : @YES } scope:bundleID];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
