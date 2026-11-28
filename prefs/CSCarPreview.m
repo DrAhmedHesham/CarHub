@@ -3,7 +3,7 @@
 #import <CoreText/SFNTLayoutTypes.h>
 
 NSString *const CSPreviewScopeKey = @"carhubScope";
-const CGFloat CSCarPreviewCellHeight = 380.0;
+const CGFloat CSCarPreviewCellHeight = 458.0;
 
 /// Car screens are typically 230-270 points tall; Auto scale is previewed for a
 /// 250 point screen (the car itself computes it from its real height).
@@ -215,6 +215,7 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     CSCarPreviewView *_preview;
     UILabel *_summary;
     UISegmentedControl *_orientation;
+    UISegmentedControl *_interface;
     BOOL _scaleAuto;
     UISlider *_slider;
     UILabel *_scaleValue;
@@ -239,6 +240,10 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     _orientation = [[UISegmentedControl alloc] initWithItems:@[ @"Auto", @"Wide", @"Tall" ]];
     _orientation.accessibilityLabel = @"Orientation";
     [_orientation addTarget:self action:@selector(orientationChanged:) forControlEvents:UIControlEventValueChanged];
+
+    _interface = [[UISegmentedControl alloc] initWithItems:@[ @"iPhone", @"iPad" ]];
+    _interface.accessibilityLabel = @"Interface";
+    [_interface addTarget:self action:@selector(interfaceChanged:) forControlEvents:UIControlEventValueChanged];
 
 
     _slider = [[UISlider alloc] initWithFrame:CGRectZero];
@@ -279,10 +284,11 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
     _scaleValue.textAlignment = NSTextAlignmentRight;
 
     UILabel *orientationLabel = [self rowLabel:@"Orientation"];
+    UILabel *interfaceLabel = [self rowLabel:@"Interface"];
     UILabel *scaleLabel = [self rowLabel:@"Scale"];
 
-    for (UIView *view in @[ _preview, _summary, orientationLabel, _orientation,
-                            scaleLabel, _scaleValue, _scaleReset, _slider ]) {
+    for (UIView *view in @[ _preview, _summary, orientationLabel, _orientation, interfaceLabel,
+                            _interface, scaleLabel, _scaleValue, _scaleReset, _slider ]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:view];
     }
@@ -306,7 +312,14 @@ static UIFont *CSMonospacedDigitFont(UIFont *font) {
         [_orientation.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
         [_orientation.heightAnchor constraintEqualToConstant:32],
 
-        [scaleLabel.topAnchor constraintEqualToAnchor:_orientation.bottomAnchor constant:16],
+        [interfaceLabel.topAnchor constraintEqualToAnchor:_orientation.bottomAnchor constant:16],
+        [interfaceLabel.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
+        [_interface.topAnchor constraintEqualToAnchor:interfaceLabel.bottomAnchor constant:8],
+        [_interface.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
+        [_interface.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
+        [_interface.heightAnchor constraintEqualToConstant:32],
+
+        [scaleLabel.topAnchor constraintEqualToAnchor:_interface.bottomAnchor constant:16],
         [scaleLabel.leadingAnchor constraintEqualToAnchor:m.leadingAnchor],
         [_scaleValue.firstBaselineAnchor constraintEqualToAnchor:scaleLabel.firstBaselineAnchor],
         [_scaleReset.trailingAnchor constraintEqualToAnchor:m.trailingAnchor],
@@ -408,6 +421,9 @@ static BOOL CSBundleSupportsLandscape(NSString *bundleID) {
     scale = MIN(MAX(scale, kCSMinScale), kCSMaxScale);
 
     _orientation.selectedSegmentIndex = layout;
+    BOOL pad = [[self valueForKey:@"idiomMode" fallback:@(CSIdiomModePhone)] integerValue] == CSIdiomModePad;
+    _interface.selectedSegmentIndex = pad ? 1 : 0;
+    _preview.idiomMode = pad ? CSIdiomModePad : CSIdiomModePhone;
     _slider.value = scale;
     _preview.landscapeApp = CSBundleSupportsLandscape(self.scope);
     _preview.layoutMode = layout;
@@ -432,6 +448,7 @@ static BOOL CSBundleSupportsLandscape(NSString *bundleID) {
                 (_preview.layoutMode == CSLayoutModeAuto && !_preview.landscapeApp);
     NSString *shape = tall ? @"Tall 9:16" : @"Wide";
     if (_preview.layoutMode == CSLayoutModeAuto) shape = [@"Auto: " stringByAppendingString:shape];
+    if (_preview.idiomMode == CSIdiomModePad) shape = [shape stringByAppendingString:@"  \u00b7  iPad"];
     NSString *scale = _scaleAuto ? @"scale fitted to your car"
                                  : [NSString stringWithFormat:@"%.2f\u00d7", _preview.scale];
     _summary.text = [NSString stringWithFormat:@"%@  \u00b7  %@", shape, scale];
@@ -445,6 +462,14 @@ static BOOL CSBundleSupportsLandscape(NSString *bundleID) {
     [self updateLabels];
     // Auto is the default: store nothing for it.
     [self storeValue:mode == CSLayoutModeAuto ? nil : @(mode) forKey:@"layoutMode"];
+}
+
+- (void)interfaceChanged:(UISegmentedControl *)control {
+    BOOL pad = control.selectedSegmentIndex == 1;
+    _preview.idiomMode = pad ? CSIdiomModePad : CSIdiomModePhone;
+    [self updateLabels];
+    // iPhone is the default: store nothing for it.
+    [self storeValue:pad ? @(CSIdiomModePad) : nil forKey:@"idiomMode"];
 }
 
 - (void)sliderMoved:(UISlider *)slider {

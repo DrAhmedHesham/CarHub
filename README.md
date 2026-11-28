@@ -7,7 +7,7 @@
 <p align="center"><b>Every app, on CarPlay.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.2-30d158?style=flat-square" alt="version 1.0.2">
+  <img src="https://img.shields.io/badge/version-1.0.3-30d158?style=flat-square" alt="version 1.0.3">
   <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
   <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
   <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
@@ -134,6 +134,12 @@ Switching CarHub back on in Settings removes that file.
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
 ## Changelog
+
+### 1.0.3
+
+- The Interface option is back: iPhone (default) or iPad, per app.
+- Fixed apps opened from the car staying blank: the launch icon shown while an app starts was mistaken for the app's own window.
+- Apps that support more than one window report it correctly while CarHub is bridging them, so they keep working when already open on the iPhone.
 
 ### 1.0.2
 

@@ -45,8 +45,8 @@
 
     PSSpecifier *display = [PSSpecifier groupSpecifierWithName:@"Car Display"];
     [display setProperty:@"Auto picks Wide for apps that rotate and Tall for apps that only work "
-                         @"upright, and fits the scale to your car's screen. Change either only if "
-                         @"an app looks wrong."
+                         @"upright, and fits the scale to your car's screen. iPad gives apps that "
+                         @"support it their iPad layout; it applies the next time the app opens."
                   forKey:@"footerText"];
     [result addObject:display];
     PSSpecifier *preview = [PSSpecifier preferenceSpecifierNamed:@"Car Display"
@@ -126,7 +126,7 @@
 - (void)confirmReset {
     UIAlertController *sheet = [UIAlertController
         alertControllerWithTitle:nil
-                         message:@"Orientation and scale go back to Auto, and Fill Screen and Video Delay turn off."
+                         message:@"Orientation and scale go back to Auto, the interface to iPhone, and Fill Screen and Video Delay turn off."
                   preferredStyle:UIAlertControllerStyleActionSheet];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Reset All Display Settings"
                                               style:UIAlertActionStyleDestructive

@@ -685,6 +685,8 @@ static void CSLogWindowInventory(void) {
 ///   2. any window on a scene that is not the car scene
 ///   3. any window on the car scene — meaning UIKit already placed the app's UI
 ///      there, in which case nothing needs moving at all
+static UIWindow *gLaunchWindow;
+
 static UIWindow *CSTransplantSourceWindow(UIWindowScene *carScene,
                                             BOOL *outAlreadyOnCarScene) {
     if (outAlreadyOnCarScene) *outAlreadyOnCarScene = NO;
@@ -693,7 +695,7 @@ static UIWindow *CSTransplantSourceWindow(UIWindowScene *carScene,
     id delegate = application.delegate;
     if ([delegate respondsToSelector:@selector(window)]) {
         UIWindow *window = [delegate performSelector:@selector(window)];
-        if (window.rootViewController && window != gCarWindow) {
+        if (window.rootViewController && window != gCarWindow && window != gLaunchWindow) {
             if (window.windowScene == carScene && outAlreadyOnCarScene) {
                 *outAlreadyOnCarScene = YES;
             }
@@ -707,7 +709,7 @@ static UIWindow *CSTransplantSourceWindow(UIWindowScene *carScene,
         UIWindowScene *windowScene = (UIWindowScene *)scene;
 
         for (UIWindow *window in windowScene.windows) {
-            if (!window.rootViewController || window == gCarWindow) continue;
+            if (!window.rootViewController || window == gCarWindow || window == gLaunchWindow) continue;
             if (scene == carScene || CSIsBridgedCarScene(scene)) {
                 onCarScene = onCarScene ?: window;
                 continue;
@@ -729,7 +731,7 @@ static void CSHandToPhone(const char *reason);
 // While the app is still building its UI, the car would show black. Show the
 // app's icon centered instead, like a stock launch, and fade it out when the UI
 // arrives. Only after a few frames, so a fast launch never flashes it.
-static UIWindow *gLaunchWindow;
+// (gLaunchWindow is declared above; the transplant search skips it.)
 
 static void CSShowLaunchPlaceholder(UIWindowScene *scene) {
     if (gLaunchWindow || !scene) return;

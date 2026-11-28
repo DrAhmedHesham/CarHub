@@ -221,6 +221,16 @@ static BOOL cs_supportsMultipleScenes(id self, SEL _cmd) {
     return YES;
 }
 
+static BOOL (*orig_appSupportsMultipleScenes)(id, SEL);
+
+/// The public UIApplication property. The private manifest class the hook
+/// above targets is gone on recent releases, which left an app that was already
+/// open on the phone unable to also open on the car.
+static BOOL cs_appSupportsMultipleScenes(id self, SEL _cmd) {
+    if (!CSBridgingEnabledForThisApp()) return orig_appSupportsMultipleScenes(self, _cmd);
+    return YES;
+}
+
 #pragma mark - Manifest configuration fallback
 
 // Rewriting the role is usually enough, because the app's Info.plist has a
@@ -560,10 +570,19 @@ void CSInstallSceneBridge(void) {
         UISceneSession.class, @selector(role),
         (IMP)cs_sessionRole, (IMP *)&orig_sessionRole);
 
-    Class manifest = CSLookupClass("UIApplicationSceneManifest");
+    Class manifest = nil;
+    for (NSString *name in @[ @"UIApplicationSceneManifest", @"_UIApplicationSceneManifest",
+                              @"UISApplicationSceneManifest" ]) {
+        manifest = NSClassFromString(name);
+        if (manifest) break;
+    }
     BOOL multiScene = CSSwizzleInstanceMethod(
         manifest, @selector(supportsMultipleScenes),
         (IMP)cs_supportsMultipleScenes, (IMP *)&orig_supportsMultipleScenes);
+    if (CSSwizzleInstanceMethod(UIApplication.class, @selector(supportsMultipleScenes),
+                                (IMP)cs_appSupportsMultipleScenes, (IMP *)&orig_appSupportsMultipleScenes)) {
+        multiScene = YES;
+    }
 
     // The lookup selector has moved across releases; take whichever exists.
     static const char *const kRoleLookupSelectors[] = {

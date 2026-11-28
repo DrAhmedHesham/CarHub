@@ -32,11 +32,9 @@ static NSString *const kKillSwitchPath =
         if (!isfinite(scale)) scale = 1.0;
         _scale = MIN(MAX(scale, kCSMinScale), kCSMaxScale);
 
-        // Apps on the car are always told they run on an iPhone. Leaving the
-        // real CarPlay idiom made many draw nothing, and an iPad idiom on a car
-        // screen a few hundred points tall made layouts fall apart, so the
-        // per-app choice is gone and any saved value is ignored.
-        _idiomMode = CSIdiomModePhone;
+        // iPhone unless iPad was chosen. The real CarPlay idiom ("Auto") made
+        // many apps draw nothing, so it is no longer offered and reads as iPhone.
+        _idiomMode = [dict[@"idiomMode"] integerValue] == CSIdiomModePad ? CSIdiomModePad : CSIdiomModePhone;
         if (dict[@"layoutMode"]) {
             NSInteger layoutMode = [dict[@"layoutMode"] integerValue];
             _layoutMode = (layoutMode >= CSLayoutModeAuto &&
