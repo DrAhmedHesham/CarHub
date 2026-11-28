@@ -27,7 +27,6 @@
 
 <p align="center">
   <a href="#highlights">Highlights</a> ·
-  <a href="#settings">Settings</a> ·
   <a href="#install">Install</a> ·
   <a href="#known-issues">Known issues</a> ·
   <a href="#changelog">Changelog</a> ·
@@ -38,24 +37,13 @@
 
 ## Highlights
 
-| Feature | What it does |
-|---|---|
-| **Any app, full screen** | Pick an app and it shows up on the CarPlay home screen with its real interface. Touch, keyboard, video and menus all work. |
-| **Instant** | Turn an app on or off and its icon appears or disappears on the car right away, on the first page. No respring, no reconnect. |
-| **Phone and car hand-off** | Open the app on your iPhone and it moves there; the car shows a card to bring it back. Leave it on the phone and it returns to the car. |
-| **Fits any car** | Auto orientation and scale adapt to each car's screen and each app, with Wide, Tall and manual scale when you want them and a live preview. Changes show on the car as you make them. |
-| **Fill Screen for video** | Zoom video to cover the whole car display instead of sitting between black bars. |
-| **Video Delay** | Many cars play sound later than the picture. A slider on each app's page lines them up again. |
-| **Stable by design** | Crash-loop protection switches CarHub off if CarPlay keeps restarting, and the app itself is never modified. |
-| **Light on battery** | No background timers, nothing running in apps you have not enabled, and work only happens when something changes. |
-
-## Settings
-
-**Home.** A status banner, the main switch, your car apps at a glance, and Help & Logs.
-
-**Apps.** Every app as an icon grid, your car apps first. Tap an app to add it; tap an app that is on your car to customize it. Search finds any app, and adding a video app offers a one-tap video setup.
-
-**Customize.** A live preview of your car screen with Orientation, Interface and Scale (Auto by default), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
+- **Any app on your car.** Pick apps in Settings and they show up on the CarPlay home screen with their full interface. Touch, typing, video and menus all work.
+- **Instant.** Icons appear or disappear on the car the moment you switch them, with no respring or reconnect.
+- **Fits every car.** Orientation and scale adjust to your car's screen and to each app. You can still pick Wide or Tall, iPhone or iPad, or your own scale, and watch the change on a live preview.
+- **Made for video.** Fill Screen removes the black bars, and Video Delay fixes cars that play sound behind the picture.
+- **Phone and car hand-off.** Open the app on your iPhone and it moves there. Leave it and it goes back to the car.
+- **Simple settings.** Your car apps sit at the top of an icon grid. Tap one to customize it, or tap any other app to add it.
+- **Stable and light.** Nothing runs in apps you have not picked, there are no background timers, and CarHub turns itself off if CarPlay keeps crashing.
 
 ## Requirements
 
