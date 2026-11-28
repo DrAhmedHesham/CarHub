@@ -88,50 +88,6 @@ ssh root@<device> 'dpkg -i /tmp/carhub.deb && killall -9 SpringBoard'
 
 Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps you want on your car. Tap one again to customize it.
 
-## FAQ
-
-<details>
-<summary><b>Why are there black bars beside videos?</b></summary>
-
-Car displays are much wider than 16:9 (often around 2.7:1), so a fitted video leaves bars on both sides. Turn on **Fill Screen with Video** for that app to cover the whole display; it trims a little off the top and bottom.
-</details>
-
-<details>
-<summary><b>The picture is ahead of the sound.</b></summary>
-
-Your car buffers audio longer than it tells iOS. Tap the app in **Apps**, play a video with someone talking, and raise **Video Delay** until lips and sound match. It works with YouTube and most streaming players.
-</details>
-
-<details>
-<summary><b>What is Tall for?</b></summary>
-
-Some apps only work upright and look stretched when made wide. Tall gives them a phone-shaped column. For nearly everything else, use Wide.
-</details>
-
-<details>
-<summary><b>CarHub turned itself off.</b></summary>
-
-That is crash-loop protection: SpringBoard or CarPlay restarted several times in a row, so CarHub stepped aside. Settings explains what happened and offers **Turn Back On**. If it keeps happening, try disabling other tweaks that load into SpringBoard.
-</details>
-
-<details>
-<summary><b>How do I report a problem?</b></summary>
-
-Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs** and choose **Email to CarHub Support**. It sends one file with everything needed to look into it.
-</details>
-
-<details>
-<summary><b>Something went wrong and I can't reach Settings.</b></summary>
-
-Turn CarHub off without uninstalling it:
-
-```sh
-ssh root@<device> 'touch /var/mobile/Library/Preferences/.carsurf-disable'
-```
-
-Switching CarHub back on in Settings removes that file.
-</details>
-
 ## Known issues
 
 - **Scale below 1x and video.** Shrinking an app below 1x makes its window larger than the car screen, and some video players (IPTV Smarters, for one) stop drawing frames. Auto always uses 1x; keep video apps at 1x or above.
@@ -154,17 +110,49 @@ Switching CarHub back on in Settings removes that file.
 
 - Apps that take a while to build their first screen on a cold start (YouTube) are no longer given up on after four seconds; CarHub keeps the launch icon up and waits up to 30 more seconds.
 
+<details>
+<summary><b>Technical details</b></summary>
+
+| Area | Change |
+|---|---|
+| `apptweak/CSMirror.m` | After the 240 per-frame attempts (about 4 s), the transplant keeps polling every 250 ms for up to 30 s while the car scene stays attached; the launch placeholder stays up meanwhile. |
+
+</details>
+
 ### 1.0.4
 
 - Auto scale now draws apps 1:1 in the car's own points, like a stock CarPlay app. Shrinking below 1x made some video players (Smarters) stop playing; it is now a manual choice only.
 - Fixed YouTube quitting at launch, caused by a multi-window change in 1.0.3 that is now reverted.
 - If an app keeps quitting right after launch with the iPad interface, it falls back to the iPhone interface on its own.
 
+<details>
+<summary><b>Technical details</b></summary>
+
+| Area | Change |
+|---|---|
+| `apptweak/CSSceneBridge.m` | `CSEffectiveScale` returns 1.0 for Auto; the 320-point canvas fit is gone. |
+| `apptweak/CSSceneBridge.m` | Reverted the `-[UIApplication supportsMultipleScenes]` override and the extra manifest class lookups from 1.0.3. |
+| `apptweak/CSTraits.m` | Launch counter in the app's tmp folder (`carhub-launch.plist`). Two launches in a row that end within 20 s with iPad set `padBlocked`, which forces the Phone idiom until Interface is set to iPhone. |
+| `prefs/CSCarPreview.m`, `CSAppOptionsController.m` | Preview uses 1.0 for Auto; the footer explains scales below 1x. |
+
+</details>
+
 ### 1.0.3
 
 - The Interface option is back: iPhone (default) or iPad, per app.
 - Fixed apps opened from the car staying blank: the launch icon shown while an app starts was mistaken for the app's own window.
-- Apps that support more than one window report it correctly while CarHub is bridging them, so they keep working when already open on the iPhone.
+- Apps that support more than one window report it while CarHub is bridging them (reverted in 1.0.4).
+
+<details>
+<summary><b>Technical details</b></summary>
+
+| Area | Change |
+|---|---|
+| `apptweak/CSMirror.m` | `CSTransplantSourceWindow` skips the launch placeholder window, which sits on the car scene and was being taken for the app's own window. |
+| `shared/CSConfig.m`, `prefs/CSCarPreview.m` | `idiomMode` honored again (iPad stores 2, iPhone removes the key); Interface segment back in the preview cell. |
+| `apptweak/CSSceneBridge.m` | Overrode `-[UIApplication supportsMultipleScenes]` while bridging (reverted in 1.0.4). |
+
+</details>
 
 ### 1.0.2
 
@@ -173,18 +161,41 @@ Switching CarHub back on in Settings removes that file.
 - Apps that use scenes but only one window, like recent YouTube versions, are moved to the car instead of waiting for a second window that never comes. This fixes YouTube not opening on iOS 17.
 - An app's haptic feedback no longer vibrates the iPhone while the app is on the car.
 
+<details>
+<summary><b>Technical details</b></summary>
+
+| Area | Change |
+|---|---|
+| `apptweak/CSSceneBridge.m` | Auto orientation: Tall only when the app's `UISupportedInterfaceOrientations` lists no landscape. Auto scale when no `scale` key is stored (`scaleIsAuto`). |
+| `apptweak/CSMirror.m` | `CSAppIsSingleWindowOnly` treats a manifest without `UIApplicationSupportsMultipleScenes` as single window, so such apps use transplant mode. |
+| `apptweak/CSTraits.m` | `UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator` and `UINotificationFeedbackGenerator` are muted while the app is bridged to the car. |
+| `shared/CSConfig.m` | Layout defaults to Auto; the idiom is always Phone. |
+
+</details>
+
 ### 1.0.1
 
 - Apps that are on the car write their log again. With libSandy installed their log lines were silently lost, which hid what went wrong inside them.
 - Share Logs adds a one-line summary of each crash from the last two days (app, time, crash type and reason).
 - iOS 17: newly enabled apps appear on the car right away. If a release offers no live refresh, CarHub briefly restarts only the CarPlay screen instead of waiting for the next reconnect.
 
+<details>
+<summary><b>Technical details</b></summary>
+
+| Area | Change |
+|---|---|
+| `shared/CSLog.m` | Each candidate log path is opened before it is chosen, so sandboxed apps fall back to their own tmp folder instead of dropping lines. |
+| `prefs/CSSubpages.m` | `CSAppendCrashSummaries` reads the header of each `.ips` report from the last two days. |
+| `sbtweak/CSCarKitPolicy.m` | iOS 16/17 live refresh through the captured `DBIconModel`; `CSRestartCarPlaySoon` when no refresh path exists. |
+
+</details>
+
 ### 1.0.0
 
 The first CarHub release, based on CarSurf 0.2.9-1, shipped as its own package (`com.drahmedhesham.carhub`). Internal identifiers such as the preferences domain and the `carsurf-*` tools are unchanged, so settings carry over and changes stay easy to send upstream.
 
 <details>
-<summary><b>Full technical changelog</b></summary>
+<summary><b>Technical details</b></summary>
 
 #### Dashboard and app life cycle
 
@@ -233,10 +244,52 @@ The first CarHub release, based on CarSurf 0.2.9-1, shipped as its own package (
 
 </details>
 
+## FAQ
+
+<details>
+<summary><b>Why are there black bars beside videos?</b></summary>
+
+Car displays are much wider than 16:9 (often around 2.7:1), so a fitted video leaves bars on both sides. Turn on **Fill Screen with Video** for that app to cover the whole display; it trims a little off the top and bottom.
+</details>
+
+<details>
+<summary><b>The picture is ahead of the sound.</b></summary>
+
+Your car buffers audio longer than it tells iOS. Tap the app in **Apps**, play a video with someone talking, and raise **Video Delay** until lips and sound match. It works with YouTube and most streaming players.
+</details>
+
+<details>
+<summary><b>What is Tall for?</b></summary>
+
+Some apps only work upright and look stretched when made wide. Tall gives them a phone-shaped column. For nearly everything else, use Wide.
+</details>
+
+<details>
+<summary><b>CarHub turned itself off.</b></summary>
+
+That is crash-loop protection: SpringBoard or CarPlay restarted several times in a row, so CarHub stepped aside. Settings explains what happened and offers **Turn Back On**. If it keeps happening, try disabling other tweaks that load into SpringBoard.
+</details>
+
+<details>
+<summary><b>How do I report a problem?</b></summary>
+
+Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs** and choose **Email to CarHub Support**. It sends one file with everything needed to look into it.
+</details>
+
+<details>
+<summary><b>Something went wrong and I can't reach Settings.</b></summary>
+
+Turn CarHub off without uninstalling it:
+
+```sh
+ssh root@<device> 'touch /var/mobile/Library/Preferences/.carsurf-disable'
+```
+
+Switching CarHub back on in Settings removes that file.
+</details>
+
 ## Credits
 
 - [pavunato](https://github.com/pavunato) for CarSurf, which CarHub is built on
 - CarBridge, for proving the idea on earlier iOS versions
 - [opa334](https://github.com/opa334) for libSandy
-
-<p align="center"><sub>CarHub by <a href="https://github.com/DrAhmedHesham">Ahmed Hesham</a></sub></p>
