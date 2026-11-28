@@ -921,6 +921,17 @@ static void CSAttemptTransplant(UIWindowScene *scene, CSAppOptions *options,
             });
             return;
         }
+        // Some apps (YouTube on a cold start) take longer than the fast window
+        // to build their UI. Keep the launch icon up and check four times a
+        // second for up to 30 more seconds, unless the car scene went away.
+        if (attemptsLeft > -120 && scene.activationState != UISceneActivationStateUnattached) {
+            if (attemptsLeft == 0) CSLog("app is slow to build its window; still waiting");
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC / 4)),
+                           dispatch_get_main_queue(), ^{
+                CSAttemptTransplant(scene, options, attemptsLeft - 1);
+            });
+            return;
+        }
         CSHideLaunchPlaceholder();
         CSLog("nothing to transplant — window inventory follows:");
         CSLogWindowInventory();

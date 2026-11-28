@@ -7,7 +7,7 @@
 <p align="center"><b>Every app, on CarPlay.</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.4-30d158?style=flat-square" alt="version 1.0.4">
+  <img src="https://img.shields.io/badge/version-1.0.5-30d158?style=flat-square" alt="version 1.0.5">
   <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
   <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
   <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
@@ -134,6 +134,10 @@ Switching CarHub back on in Settings removes that file.
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
 
 ## Changelog
+
+### 1.0.5
+
+- Apps that take a while to build their first screen on a cold start (YouTube) are no longer given up on after four seconds; CarHub keeps the launch icon up and waits up to 30 more seconds.
 
 ### 1.0.4
 
