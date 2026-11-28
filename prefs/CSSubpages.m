@@ -84,6 +84,50 @@ static void CSAppendLog(NSMutableString *out, NSString *title, NSString *path, N
     [out appendFormat:@"\n===== %@ (%@) =====\n%@\n", title, path, text];
 }
 
+/// One line per recent crash: app, time, crash type and reason. Reading the
+/// full reports is not needed to see which app died and why.
+static void CSAppendCrashSummaries(NSMutableString *out) {
+    NSString *directory = @"/var/mobile/Library/Logs/CrashReporter";
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSArray<NSString *> *names = [files contentsOfDirectoryAtPath:directory error:nil];
+    if (!names) {
+        [out appendString:@"\n===== Crashes =====\n(crash reports not readable)\n"];
+        return;
+    }
+    NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-2 * 24 * 3600];
+    NSMutableArray<NSDictionary *> *recent = [NSMutableArray new];
+    for (NSString *name in names) {
+        if (![name hasSuffix:@".ips"] || [name containsString:@"resource"] || [name hasPrefix:@"JetsamEvent"] ||
+            [name hasPrefix:@"WiFi"] || [name hasPrefix:@"xp_"]) continue;
+        NSString *path = [directory stringByAppendingPathComponent:name];
+        NSDate *modified = [files attributesOfItemAtPath:path error:nil].fileModificationDate;
+        if (modified && [modified compare:cutoff] == NSOrderedDescending) {
+            [recent addObject:@{ @"path" : path, @"date" : modified }];
+        }
+    }
+    [recent sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [b[@"date"] compare:a[@"date"]];
+    }];
+    [out appendFormat:@"\n===== Crashes (last 2 days, %lu) =====\n", (unsigned long)recent.count];
+    for (NSDictionary *entry in [recent subarrayWithRange:NSMakeRange(0, MIN(recent.count, 15))]) {
+        NSString *text = [NSString stringWithContentsOfFile:entry[@"path"] encoding:NSUTF8StringEncoding error:nil];
+        NSRange newline = [text rangeOfString:@"\n"];
+        if (!text || newline.location == NSNotFound) {
+            [out appendFormat:@"%@ (unreadable)\n", [entry[@"path"] lastPathComponent]];
+            continue;
+        }
+        NSData *body = [[text substringFromIndex:newline.location + 1] dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *report = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
+        NSDictionary *exception = report[@"exception"];
+        NSDictionary *termination = report[@"termination"];
+        NSString *reason = termination[@"indicator"] ?: [termination[@"details"] firstObject] ?: @"";
+        id asi = report[@"asi"];
+        [out appendFormat:@"%@  %@  %@ %@  %@%@\n", [entry[@"path"] lastPathComponent], entry[@"date"],
+                          exception[@"type"] ?: @"", exception[@"signal"] ?: @"", reason,
+                          asi ? [NSString stringWithFormat:@"  %@", asi] : @""];
+    }
+}
+
 /// Builds the report file; nil (after telling the user) if it can't be written.
 - (NSURL *)writeLogReport {
     NSMutableString *report = [NSMutableString new];
@@ -101,6 +145,8 @@ static void CSAppendLog(NSMutableString *out, NSString *title, NSString *path, N
     CSAppendLog(report, @"Previous log", [shared stringByAppendingString:@".1"], 512 * 1024);
     CSAppendLog(report, @"Log", shared, 1024 * 1024);
     CSAppendLog(report, @"Log (tmp)", @"/var/tmp/carsurf.log", 256 * 1024);
+
+    CSAppendCrashSummaries(report);
 
     // Sandboxed apps log into their own containers.
     NSString *containers = @"/var/mobile/Containers/Data/Application";

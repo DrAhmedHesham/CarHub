@@ -104,6 +104,13 @@ static NSString *CSLogFilePath(void) {
                 access(candidate.fileSystemRepresentation, W_OK) != 0) {
                 continue;
             }
+            // access() is not enough inside an app: with libSandy's profile
+            // applied the directory looks writable while the sandbox still
+            // refuses the write, and every line from enabled apps was lost.
+            // Actually open it to be sure.
+            FILE *probe = fopen(candidate.fileSystemRepresentation, "a");
+            if (!probe) continue;
+            fclose(probe);
             path = candidate;
             return;
         }
