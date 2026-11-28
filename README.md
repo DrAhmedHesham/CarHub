@@ -29,8 +29,9 @@
   <a href="#highlights">Highlights</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#install">Install</a> ·
-  <a href="#faq">FAQ</a> ·
-  <a href="#changelog">Changelog</a>
+  <a href="#known-issues">Known issues</a> ·
+  <a href="#changelog">Changelog</a> ·
+  <a href="#tips">Tips</a>
 </p>
 
 ---
