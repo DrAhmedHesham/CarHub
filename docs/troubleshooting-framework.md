@@ -73,8 +73,10 @@ the tap.
 
 ## 4. Build → deploy → reload → verify by delta
 
-1. **Build**: `THEOS=~/theos make package` (no `FINALPACKAGE`). Theos stamps
-   an incrementing `0.1.4-27-N+debug`, so `dpkg -l` shows what's on device.
+1. **Build**: `THEOS=~/theos make package` (no `FINALPACKAGE`) while
+   debugging. Theos stamps an incrementing `0.1.4-27-N+debug`, so `dpkg -l`
+   shows what's on device. Debug builds are unoptimized and enable extra touch
+   tracing, so always go back to `make package FINALPACKAGE=1` for daily use.
    Match the previous build's variant (debug vs release) — switching
    recompiles every subproject. Never pipe a build through `head`; the
    closed pipe kills it and looks like success.

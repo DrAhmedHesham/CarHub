@@ -18,7 +18,6 @@
   so multi-scene hooks never install. Only single-scene bridging works.
 - [ ] **Dashboard refresh storm** — old `refresh → invalidation → relay updated`
   oscillation. Invalidation is gone from the toggle path; re-check.
-- [ ] **README install glob** still lands on the stale `0.2.0-1-93` package.
 - [ ] **PAC crash** — improved but unconfirmed. Synthetic roster entries are
   pinned alive (`gPinnedRosterInfos`), and the in-place path pins the
   `DBApplicationInfo`/`DBApplication` it loads. Clean in Simulator toggling;
