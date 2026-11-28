@@ -10,13 +10,14 @@
   <img src="https://img.shields.io/badge/version-1.0.5-30d158?style=flat-square" alt="version 1.0.5">
   <img src="https://img.shields.io/badge/iOS-15%E2%80%9318-111111?style=flat-square&logo=apple&logoColor=white" alt="iOS 15 to 18">
   <img src="https://img.shields.io/badge/jailbreak-rootless-0a84ff?style=flat-square" alt="rootless">
-  <img src="https://img.shields.io/badge/tested-iOS%2016.5-30d158?style=flat-square" alt="tested on iOS 16.5">
+  <img src="https://img.shields.io/badge/tested-iOS%2016.5%20%C2%B7%2017.2-30d158?style=flat-square" alt="tested on iOS 16.5 and 17.2">
   <img src="https://img.shields.io/badge/built%20with-Theos-e07b39?style=flat-square" alt="built with Theos">
 </p>
 
 <p align="center">
   Put any app on your car's display with its full interface, touch and all.<br>
-  Turn it on, pick your apps, drive.
+  Turn it on, pick your apps, drive.<br>
+  Works on iOS 15 to 18 with a rootless jailbreak.
 </p>
 
 <p align="center">
@@ -44,17 +45,6 @@
 - **Phone and car hand-off.** Open the app on your iPhone and it moves there. Leave it and it goes back to the car.
 - **Simple settings.** Your car apps sit at the top of an icon grid. Tap one to customize it, or tap any other app to add it.
 - **Stable and light.** Nothing runs in apps you have not picked, there are no background timers, and CarHub turns itself off if CarPlay keeps crashing.
-
-## Requirements
-
-| Requirement | Supported |
-|---|---|
-| **iOS** | 15.0 to 18.x |
-| **Jailbreak** | Rootless (Dopamine, palera1n and similar) |
-| **Dependencies** | ElleKit or Substrate, PreferenceLoader |
-| **Recommended** | [libSandy](https://github.com/opa334/libSandy) |
-
-CarHub replaces CarSurf (`com.pavunato.carsurf`) when installed and keeps its settings.
 
 ## Install
 
