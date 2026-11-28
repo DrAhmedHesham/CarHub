@@ -139,6 +139,7 @@ Switching CarHub back on in Settings removes that file.
 
 - Apps that are on the car write their log again. With libSandy installed their log lines were silently lost, which hid what went wrong inside them.
 - Share Logs adds a one-line summary of each crash from the last two days (app, time, crash type and reason).
+- iOS 17: newly enabled apps appear on the car right away. If a release offers no live refresh, CarHub briefly restarts only the CarPlay screen instead of waiting for the next reconnect.
 
 ### 1.0.0
 

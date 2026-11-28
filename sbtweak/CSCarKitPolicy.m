@@ -715,6 +715,7 @@ static NSString *CSFactoryObjectBundleIdentifier(id object);
 static NSArray *CSUninstallApplicationIdentifiers(id applications);
 static void CSRemoveDashboardApplications(NSArray<NSString *> *identifiers);
 static BOOL CSRefreshDashboardHome(void);
+static void CSRestartCarPlaySoon(void);
 static id CSFilterIconLayoutState(id state);
 static void CSSBSRefreshIconState(void);
 
@@ -2374,6 +2375,12 @@ static void CSInstallCarPlayApplicationLibraryRefresh(void) {
                 // library refresh adds or removes the icon instead.
                 handledInPlace = YES;
             }
+            // iOS 16/17 only (iOS 18 updates in place through DBApplicationController).
+            if (!handledInPlace && !CSLookupClass("DBApplicationController") &&
+                [NSProcessInfo.processInfo.processName isEqualToString:@"CarPlay"]) {
+                CSRestartCarPlaySoon();
+                handledInPlace = YES;
+            }
             if (!handledInPlace) {
                 CSLog("reload: in-place dashboard mutation incomplete — no forced "
                       "rebuild; the app lands on the next natural roster query");
@@ -2760,13 +2767,57 @@ static void CSInstallDashboardHomeCapture(void) {
 
 /// Rebuilds the CarPlay home screen's icons from the application library.
 /// Returns NO when the home screen is not available in this process.
+/// The CarPlay home screen controller, found by walking CarPlay's own view
+/// controllers. Covers releases where it was created without going through
+/// the DBIconModel initializer CarHub watches.
+static id CSFindDashboardHome(UIViewController *controller, NSUInteger depth) {
+    if (!controller || depth > 12) return nil;
+    if ([controller respondsToSelector:@selector(_handleAppLibraryRefresh)]) return controller;
+    for (UIViewController *child in controller.childViewControllers) {
+        id found = CSFindDashboardHome(child, depth + 1);
+        if (found) return found;
+    }
+    return CSFindDashboardHome(controller.presentedViewController, depth + 1);
+}
+
 static BOOL CSRefreshDashboardHome(void) {
     id home = gDashboardHomeController;
+    const char *how = "captured";
+    if (!home) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                home = CSFindDashboardHome(window.rootViewController, 0);
+                if (home) break;
+            }
+            if (home) break;
+        }
+        if (home) {
+            gDashboardHomeController = home;
+            how = "found";
+        }
+    }
     if (!home) return NO;
     CSInvalidateCarPlayApplicationLibraries();
     ((void (*)(id, SEL))objc_msgSend)(home, @selector(_handleAppLibraryRefresh));
-    CSLog("CarPlay home screen refreshed from the application library");
+    CSLog("CarPlay home screen refreshed from the application library (%s %s)", how, object_getClassName(home));
     return YES;
+}
+
+/// Last resort when this release offers no live way to refresh the home screen:
+/// restart only the CarPlay UI process, which relaunches by itself within a
+/// second and rebuilds its app list. Recorded as an intentional, stable exit
+/// first, so crash-loop protection does not count it.
+static void CSRestartCarPlaySoon(void) {
+    static BOOL scheduled = NO;
+    if (scheduled) return;
+    scheduled = YES;
+    CSLog("CarPlay home screen has no live refresh here; restarting the CarPlay UI to show the change");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [@{ @"lastStart" : @0, @"stable" : @YES, @"unstable" : @0 }
+            writeToFile:@"/var/mobile/Library/Preferences/.carhub-starts-CarPlay.plist" atomically:YES];
+        exit(0);
+    });
 }
 
 static void CSInstallApplicationLibraryTrace(void) {
