@@ -44,15 +44,15 @@
 | **Phone and car hand-off** | Open the app on your iPhone and it moves there; the car shows a card to bring it back. Leave it on the phone and it returns to the car. |
 | **Made for wide screens** | Wide or Tall layout, iPhone or iPad interface and scale from 0.1 to 2x, with a live preview of your car screen. Changes show on the car as you make them. |
 | **Fill Screen for video** | Zoom video to cover the whole car display instead of sitting between black bars. |
-| **Video Delay** | Many cars play sound later than the picture. One slider lines them up again, for every app or per app. |
+| **Video Delay** | Many cars play sound later than the picture. A slider on each app's page lines them up again. |
 | **Stable by design** | Crash-loop protection switches CarHub off if CarPlay keeps restarting, and the app itself is never modified. |
 | **Light on battery** | No background timers, nothing running in apps you have not enabled, and work only happens when something changes. |
 
 ## Settings
 
-**Home.** A status banner, the main switch, your car apps at a glance, the car-wide Video Delay, and Help & Logs.
+**Home.** A status banner, the main switch, your car apps at a glance, and Help & Logs.
 
-**Apps.** Every app as an icon grid. Tap to put an app on the car or take it off, hold for **Customize**. Search finds any app, and turning on a video app offers a one-tap video setup.
+**Apps.** Every app as an icon grid, your car apps first. Tap an app to add it; tap an app that is on your car to customize it. Search finds any app, and adding a video app offers a one-tap video setup.
 
 **Customize.** A live preview of your car screen with Wide/Tall, Interface and Scale (one tap back to 1.00×), Fill Screen with Video, the app's own Video Delay, Presets, Reset and Remove from CarPlay.
 
@@ -84,7 +84,7 @@ scp "$DEB" root@<device>:/tmp/carhub.deb
 ssh root@<device> 'dpkg -i /tmp/carhub.deb && killall -9 SpringBoard'
 ```
 
-Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps you want on your car.
+Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps you want on your car. Tap one again to customize it.
 
 ## FAQ
 
@@ -97,7 +97,7 @@ Car displays are much wider than 16:9 (often around 2.7:1), so a fitted video le
 <details>
 <summary><b>The picture is ahead of the sound.</b></summary>
 
-Your car buffers audio longer than it tells iOS. Open **Video Delay**, play a video with someone talking, and raise the delay until lips and sound match. It works with YouTube and most streaming players.
+Your car buffers audio longer than it tells iOS. Tap the app in **Apps**, play a video with someone talking, and raise **Video Delay** until lips and sound match. It works with YouTube and most streaming players.
 </details>
 
 <details>
@@ -115,7 +115,7 @@ That is crash-loop protection: SpringBoard or CarPlay restarted several times in
 <details>
 <summary><b>How do I report a problem?</b></summary>
 
-Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs**. It creates one file with everything needed to look into it.
+Open **Help & Logs**, turn on **Verbose Logging**, reproduce the problem, then tap **Share Logs** and choose **Email to CarHub Support**. It sends one file with everything needed to look into it.
 </details>
 
 <details>
