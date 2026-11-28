@@ -48,6 +48,14 @@ static NSString *const kStateDirectory = @"/var/jb/Library/CarSurf";
 /// boot and re-runs on every preference change, so writing it here as well makes
 /// the relay independent of SpringBoard's injection state.
 static void CSWriteRelay(void) {
+    if (![NSFileManager.defaultManager fileExistsAtPath:CSPreferencesPath()]) {
+        // No preferences means off. A relay left behind would keep sandboxed
+        // apps bridging with settings that no longer exist.
+        if (unlink(CSRelayMirrorPath().fileSystemRepresentation) == 0) {
+            CSLog("preferences removed; relay removed");
+        }
+        return;
+    }
     NSDictionary *preferences = [NSDictionary dictionaryWithContentsOfFile:CSPreferencesPath()];
     if (!preferences) {
         CSLog("no preferences at %s; leaving relay untouched", CSPreferencesPath().UTF8String);
