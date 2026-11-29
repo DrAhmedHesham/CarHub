@@ -30,7 +30,6 @@
   <a href="#highlights">Highlights</a> ·
   <a href="#install">Install</a> ·
   <a href="#known-issues">Known issues</a> ·
-  <a href="#whats-new">What's new</a> ·
   <a href="#tips">Tips</a>
 </p>
 
@@ -82,12 +81,6 @@ Open **Settings > CarHub**, switch it on, then open **Apps** and tap the apps yo
 
 > [!WARNING]
 > CarHub puts full app interfaces on a screen inside a moving vehicle. Only use it while parked.
-
-## What's new
-
-**1.0.5:** YouTube and other apps that take a while to build their first screen no longer get stuck on the app icon.
-
-Older versions are in the [changelog](CHANGELOG.md) and on the [releases page](https://github.com/DrAhmedHesham/CarHub/releases).
 
 ## Tips
 
